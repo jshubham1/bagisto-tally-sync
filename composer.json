@@ -1,0 +1,45 @@
+{
+    "name": "opentally/bagisto-tally-sync",
+    "description": "Open-source Livekeeping-parity TallyPrime and Tally.ERP 9 live sync, safe bi-directional billing, and encrypted cloud backups for Bagisto 2.5.",
+    "type": "library",
+    "license": "MIT",
+    "keywords": [
+        "bagisto",
+        "laravel",
+        "tally",
+        "tallyprime",
+        "accounting",
+        "gst",
+        "inventory-sync",
+        "opentally"
+    ],
+    "require": {
+        "php": "^8.4",
+        "ext-zlib": "*",
+        "illuminate/support": "^13.0",
+        "konekt/concord": "^1.18",
+        "prettus/l5-repository": "^4.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "OpenTally\\BagistoTallySync\\": "src/"
+        },
+        "files": [
+            "src/Support/helpers.php"
+        ]
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "OpenTally\\BagistoTallySync\\Tests\\": "tests/"
+        }
+    },
+    "extra": {
+        "laravel": {
+            "providers": [
+                "OpenTally\\BagistoTallySync\\Providers\\TallySyncServiceProvider"
+            ]
+        }
+    },
+    "minimum-stability": "stable",
+    "prefer-stable": true
+}

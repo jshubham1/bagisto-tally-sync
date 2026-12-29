@@ -1,0 +1,212 @@
+name: CI
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pint:
+    name: Laravel Pint (PHP 8.4)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          tools: composer:v2
+
+      - name: Install Laravel Pint
+        run: composer global require laravel/pint
+        env:
+          COMPOSER_HOME: ${{ runner.temp }}/composer
+
+      - name: Check Code Style
+        run: ${{ runner.temp }}/composer/vendor/bin/pint --preset=laravel --test src tests
+
+  unit_and_translations:
+    name: Unit Tests & 3-Locale Translations Parity (PHP 8.4)
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: mbstring, intl, openssl, zlib
+          ini-values: error_reporting=E_ALL
+          tools: composer:v2
+
+      - name: Install Standalone Dev Runner
+        run: |
+          composer config allow-plugins.pestphp/pest-plugin true
+          composer require --dev --no-interaction --no-progress pestphp/pest:^4.0
+
+      - name: Run TranslationsParityTest
+        run: vendor/bin/pest tests/Unit/TranslationsParityTest.php --colors=always
+
+      - name: Run All Pure Unit Tests
+        run: vendor/bin/pest tests/Unit --colors=always
+
+  pest_multi_db:
+    name: Pest Multi-DB — PHP 8.4 / ${{ matrix.db-label }}
+    runs-on: ubuntu-24.04
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - db-image: 'mysql:8.0'
+            db: mysql
+            db-label: MySQL 8.0
+            db-port: 3306
+            db-user: root
+            db-password: root
+            db-health: mysqladmin ping
+            php-db-ext: pdo_mysql
+
+          - db-image: 'mariadb:10.11'
+            db: mariadb
+            db-label: MariaDB 10.11
+            db-port: 3306
+            db-user: root
+            db-password: root
+            db-health: healthcheck.sh --connect --innodb_initialized
+            php-db-ext: pdo_mysql
+
+          - db-image: 'postgres:16'
+            db: pgsql
+            db-label: PostgreSQL 16
+            db-port: 5432
+            db-user: postgres
+            db-password: postgres
+            db-health: pg_isready
+            php-db-ext: pdo_pgsql
+
+    services:
+      database:
+        image: ${{ matrix.db-image }}
+        env:
+          MYSQL_ROOT_PASSWORD: ${{ matrix.db-password }}
+          MYSQL_DATABASE: bagisto
+          POSTGRES_USER: ${{ matrix.db-user }}
+          POSTGRES_PASSWORD: ${{ matrix.db-password }}
+          POSTGRES_DB: bagisto
+        ports:
+          - ${{ matrix.db-port }}
+        options: --health-cmd="${{ matrix.db-health }}" --health-interval=10s --health-timeout=5s --health-retries=5
+
+    steps:
+      - name: Checkout Package
+        uses: actions/checkout@v5
+        with:
+          path: package
+
+      - name: Setup PHP 8.4
+        uses: shivammathur/setup-php@v2
+        with:
+          php-version: '8.4'
+          extensions: curl, fileinfo, gd, intl, mbstring, openssl, pdo, ${{ matrix.php-db-ext }}, tokenizer, zip, zlib
+          ini-values: error_reporting=E_ALL
+          tools: composer:v2
+
+      - name: Bootstrap Bagisto 2.5 Test Host
+        run: |
+          composer create-project bagisto/bagisto host "^2.5" --no-interaction --no-scripts --prefer-dist
+          mkdir -p host/packages/OpenTally
+          cp -R package host/packages/OpenTally/BagistoTallySync
+          cd host
+          composer config repositories.opentally path packages/OpenTally/BagistoTallySync
+          composer require opentally/bagisto-tally-sync:@dev --no-interaction --no-progress
+
+      - name: Register Concord Module & Pest Suites
+        working-directory: host
+        run: |
+          php -r '
+            $concordPath = "config/concord.php";
+            $concord = file_get_contents($concordPath);
+            $module = "OpenTally\\BagistoTallySync\\Providers\\ModuleServiceProvider::class,";
+            if (! str_contains($concord, $module)) {
+                $concord = preg_replace("/(\"modules\"\s*=>\s*\[|\x27modules\x27\s*=>\s*\[)/", "$1\n        {$module}", $concord, 1);
+                file_put_contents($concordPath, $concord);
+            }
+
+            $phpunitPath = "phpunit.xml";
+            $phpunit = file_get_contents($phpunitPath);
+            $suites = <<<XML
+                <testsuite name="TallySync Unit Test">
+                    <directory suffix="Test.php">packages/OpenTally/BagistoTallySync/tests/Unit</directory>
+                </testsuite>
+                <testsuite name="TallySync Feature Test">
+                    <directory suffix="Test.php">packages/OpenTally/BagistoTallySync/tests/Feature</directory>
+                </testsuite>
+            XML;
+            if (! str_contains($phpunit, "TallySync Feature Test")) {
+                $phpunit = str_replace("</testsuites>", $suites."\n    </testsuites>", $phpunit);
+                file_put_contents($phpunitPath, $phpunit);
+            }
+
+            $pestPath = "tests/Pest.php";
+            $pest = file_get_contents($pestPath);
+            $binding = "pest()->extend(OpenTally\\BagistoTallySync\\Tests\\TallySyncTestCase::class)->in(\"../packages/OpenTally/BagistoTallySync/tests/Feature\");";
+            if (! str_contains($pest, "TallySyncTestCase")) {
+                $pest .= "\n{$binding}\n";
+                file_put_contents($pestPath, $pest);
+            }
+          '
+
+      - name: Configure Database & Migrate
+        working-directory: host
+        env:
+          DB_CONNECTION: ${{ matrix.db }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.database.ports[matrix.db-port] }}
+          DB_DATABASE: bagisto
+          DB_USERNAME: ${{ matrix.db-user }}
+          DB_PASSWORD: ${{ matrix.db-password }}
+        run: |
+          cp .env.example .env
+          php artisan key:generate --force --no-interaction
+          php artisan bagisto:install --skip-admin-creation --force --no-interaction
+          php artisan migrate --force --no-interaction
+
+      - name: Run TallySync Unit & Feature Suites
+        working-directory: host
+        env:
+          DB_CONNECTION: ${{ matrix.db }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.database.ports[matrix.db-port] }}
+          DB_DATABASE: bagisto
+          DB_USERNAME: ${{ matrix.db-user }}
+          DB_PASSWORD: ${{ matrix.db-password }}
+        run: |
+          vendor/bin/pest --testsuite="TallySync Unit Test" --colors=always
+          vendor/bin/pest --testsuite="TallySync Feature Test" --colors=always
+
+      - name: Verify Sandbox Demo Seeder Idempotency & Clean
+        working-directory: host
+        env:
+          DB_CONNECTION: ${{ matrix.db }}
+          DB_HOST: 127.0.0.1
+          DB_PORT: ${{ job.services.database.ports[matrix.db-port] }}
+          DB_DATABASE: bagisto
+          DB_USERNAME: ${{ matrix.db-user }}
+          DB_PASSWORD: ${{ matrix.db-password }}
+        run: |
+          php artisan tally-sync:seed-demo --no-interaction
+          php artisan tally-sync:seed-demo --no-interaction
+          php artisan tally-sync:seed-demo --clean --no-interaction
