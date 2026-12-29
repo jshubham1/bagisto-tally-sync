@@ -13,6 +13,41 @@ class TallyBackupSnapshot extends Model implements TallyBackupSnapshotContract
     use NormalizesEmptyStrings;
 
     /**
+     * Snapshot status while encrypted backup chunks are uploading.
+     *
+     * @var string
+     */
+    public const STATUS_UPLOADING = 'uploading';
+
+    /**
+     * Snapshot status while the uploaded backup archive is being assembled and verified.
+     *
+     * @var string
+     */
+    public const STATUS_VERIFYING = 'verifying';
+
+    /**
+     * Snapshot status once the backup archive passes integrity verification.
+     *
+     * @var string
+     */
+    public const STATUS_VERIFIED = 'verified';
+
+    /**
+     * Snapshot status when backup completion or verification fails.
+     *
+     * @var string
+     */
+    public const STATUS_FAILED = 'failed';
+
+    /**
+     * Snapshot status after retention pruning deletes the backup archive.
+     *
+     * @var string
+     */
+    public const STATUS_PRUNED = 'pruned';
+
+    /**
      * The table associated with the model.
      *
      * @var string

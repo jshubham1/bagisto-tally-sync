@@ -9,6 +9,9 @@ use OpenTally\BagistoTallySync\Models\TallyAgent;
 use OpenTally\BagistoTallySync\Models\TallyBackupSnapshot;
 use OpenTally\BagistoTallySync\Models\TallyCommunicationLog;
 use OpenTally\BagistoTallySync\Models\TallyCompany;
+use OpenTally\BagistoTallySync\Repositories\TallyBackupSnapshotRepository;
+use OpenTally\BagistoTallySync\Repositories\TallyCommunicationLogRepository;
+use OpenTally\BagistoTallySync\Repositories\TallyCompanyRepository;
 use OpenTally\BagistoTallySync\Services\BackupService;
 
 beforeEach(function () {
@@ -409,4 +412,101 @@ it('configures when_required checksum settings on S3Client by default and respec
         ->and($customClient)->toBeInstanceOf(S3Client::class)
         ->and($customClient->getConfig('request_checksum_calculation'))->toBe('when_supported')
         ->and($customClient->getConfig('response_checksum_validation'))->toBe('when_supported');
+});
+
+// ============================================================================
+// Cloudflare R2 Long Multipart Upload IDs And Failed Completion Recovery
+// ============================================================================
+
+it('persists 400-character Cloudflare R2 multipart_upload_id untruncated and marks failed completions', function () {
+    $paired = $this->pairTestAgent();
+
+    $registered = $this->registerTestCompany($paired['device_token'], $paired['hmac_secret']);
+
+    $agent = TallyAgent::findOrFail($paired['agent_id']);
+
+    $company = TallyCompany::findOrFail($registered['tally_company_id']);
+
+    config()->set('filesystems.disks.s3_r2_long_id', [
+        'driver' => 's3',
+        'bucket' => 'opentally-r2-long-id',
+        'region' => 'auto',
+        'key' => 'test-access-key',
+        'secret' => 'test-secret-key',
+        'endpoint' => 'https://r2.example.test',
+        'use_path_style_endpoint' => true,
+    ]);
+
+    $longUploadId = '2~'.str_repeat('AbCdEf0123456789-_', 22).'XY';
+
+    expect(strlen($longUploadId))->toBe(400);
+
+    $snapshot = TallyBackupSnapshot::create([
+        'tally_company_id' => $company->id,
+        'tally_agent_id' => $agent->id,
+        'backup_uuid' => '33333333-4444-4555-8666-777777777777',
+        'status' => TallyBackupSnapshot::STATUS_UPLOADING,
+        'snapshot_method' => 'quiescent_verified',
+        'retention_tier' => 'daily',
+        'is_pinned' => false,
+        'storage_disk' => 's3_r2_long_id',
+        'storage_path' => "tally-backups/company-{$company->id}/33333333-4444-4555-8666-777777777777.otbak",
+        'upload_mode' => 'presigned_multipart',
+        'multipart_upload_id' => $longUploadId,
+        'chunk_size_bytes' => 8388608,
+        'total_chunks' => 2,
+        'uploaded_chunks_json' => [],
+        'encrypted_bytes' => 10494681,
+        'company_folder_number' => '100088',
+        'key_fingerprint' => '0123456789abcdef',
+    ]);
+
+    $reloaded = $snapshot->fresh();
+
+    expect($reloaded->multipart_upload_id)->toBe($longUploadId)
+        ->and(strlen((string) $reloaded->multipart_upload_id))->toBe(400);
+
+    $status = app(BackupService::class)->getStatus($agent, $snapshot->backup_uuid);
+
+    expect($status['presigned_parts'])->toHaveCount(2)
+        ->and($status['presigned_parts'][0]['url'])->toContain(rawurlencode($longUploadId));
+
+    $failingService = new class(app(TallyBackupSnapshotRepository::class), app(TallyCompanyRepository::class), app(TallyCommunicationLogRepository::class)) extends BackupService
+    {
+        /**
+         * Snapshot status observed when S3 multipart completion started.
+         */
+        public ?string $observedStatus = null;
+
+        /**
+         * Multipart upload identifier observed when S3 multipart completion started.
+         */
+        public ?string $observedUploadId = null;
+
+        /**
+         * Simulate a provider failure during S3 multipart upload completion.
+         *
+         * @param  array<int, array<string, mixed>>  $parts
+         */
+        protected function completeS3MultipartUpload(TallyBackupSnapshot $snapshot, array $parts): int
+        {
+            $this->observedStatus = $snapshot->fresh()?->status;
+            $this->observedUploadId = $snapshot->multipart_upload_id;
+
+            throw new RuntimeException('Simulated Cloudflare R2 NoSuchUpload failure.');
+        }
+    };
+
+    expect(fn () => $failingService->completeBackup($agent, $snapshot->backup_uuid, [
+        'ciphertext_sha256' => str_repeat('b', 64),
+        'encrypted_bytes' => 10494681,
+        'parts' => [
+            ['part_number' => 1, 'etag' => 'etag-part-1'],
+            ['part_number' => 2, 'etag' => 'etag-part-2'],
+        ],
+    ]))->toThrow(RuntimeException::class, 'Simulated Cloudflare R2 NoSuchUpload failure.');
+
+    expect($failingService->observedStatus)->toBe(TallyBackupSnapshot::STATUS_VERIFYING)
+        ->and($failingService->observedUploadId)->toBe($longUploadId)
+        ->and($snapshot->fresh()->status)->toBe(TallyBackupSnapshot::STATUS_FAILED);
 });

@@ -406,62 +406,70 @@ class BackupService
                     ];
                 }
 
-                $this->snapshotRepository->update(['status' => 'verifying'], $fresh->id);
+                $this->snapshotRepository->update([
+                    'status' => TallyBackupSnapshot::STATUS_VERIFYING,
+                ], $fresh->id);
 
-                if ($fresh->upload_mode === 'presigned_multipart') {
-                    $actualBytes = $this->completeS3MultipartUpload(
-                        $fresh,
-                        is_array($payload['parts'] ?? null) ? $payload['parts'] : []
-                    );
-                } else {
-                    $assembled = $this->assembleRelayChunks($fresh, $expectedSha256);
+                try {
+                    if ($fresh->upload_mode === 'presigned_multipart') {
+                        $actualBytes = $this->completeS3MultipartUpload(
+                            $fresh,
+                            is_array($payload['parts'] ?? null) ? $payload['parts'] : []
+                        );
+                    } else {
+                        $assembled = $this->assembleRelayChunks($fresh, $expectedSha256);
 
-                    $actualBytes = $assembled['bytes'];
-                }
+                        $actualBytes = $assembled['bytes'];
+                    }
 
-                if (
-                    $expectedBytes > 0
-                    && $actualBytes !== $expectedBytes
-                ) {
-                    $this->snapshotRepository->update(['status' => 'failed'], $fresh->id);
+                    if (
+                        $expectedBytes > 0
+                        && $actualBytes !== $expectedBytes
+                    ) {
+                        throw new BackupException(
+                            'backup_size_mismatch',
+                            "Assembled backup size {$actualBytes} does not match expected {$expectedBytes} bytes.",
+                            422
+                        );
+                    }
 
-                    throw new BackupException(
-                        'backup_size_mismatch',
-                        "Assembled backup size {$actualBytes} does not match expected {$expectedBytes} bytes.",
-                        422
-                    );
-                }
+                    $retentionTier = $this->classifyRetentionTier($fresh);
 
-                $retentionTier = $this->classifyRetentionTier($fresh);
+                    return DB::transaction(function () use ($fresh, $expectedSha256, $actualBytes, $retentionTier): array {
+                        $now = now();
 
-                return DB::transaction(function () use ($fresh, $expectedSha256, $actualBytes, $retentionTier): array {
-                    $now = now();
+                        $this->snapshotRepository->update([
+                            'status' => TallyBackupSnapshot::STATUS_VERIFIED,
+                            'retention_tier' => $retentionTier,
+                            'ciphertext_sha256' => $expectedSha256,
+                            'encrypted_bytes' => $actualBytes,
+                            'verified_at' => $now,
+                            'last_integrity_check_at' => $now,
+                        ], $fresh->id);
 
+                        $snapshotId = (int) $fresh->id;
+
+                        $companyId = (int) $fresh->tally_company_id;
+
+                        $uuid = $fresh->backup_uuid;
+
+                        DB::afterCommit(static function () use ($snapshotId, $companyId, $uuid, $retentionTier): void {
+                            TallyBackupVerified::dispatch($snapshotId, $companyId, $uuid, $retentionTier);
+                        });
+
+                        return [
+                            'backup_uuid' => $uuid,
+                            'status' => TallyBackupSnapshot::STATUS_VERIFIED,
+                            'retention_tier' => $retentionTier,
+                        ];
+                    });
+                } catch (Throwable $exception) {
                     $this->snapshotRepository->update([
-                        'status' => 'verified',
-                        'retention_tier' => $retentionTier,
-                        'ciphertext_sha256' => $expectedSha256,
-                        'encrypted_bytes' => $actualBytes,
-                        'verified_at' => $now,
-                        'last_integrity_check_at' => $now,
+                        'status' => TallyBackupSnapshot::STATUS_FAILED,
                     ], $fresh->id);
 
-                    $snapshotId = (int) $fresh->id;
-
-                    $companyId = (int) $fresh->tally_company_id;
-
-                    $uuid = $fresh->backup_uuid;
-
-                    DB::afterCommit(static function () use ($snapshotId, $companyId, $uuid, $retentionTier): void {
-                        TallyBackupVerified::dispatch($snapshotId, $companyId, $uuid, $retentionTier);
-                    });
-
-                    return [
-                        'backup_uuid' => $uuid,
-                        'status' => 'verified',
-                        'retention_tier' => $retentionTier,
-                    ];
-                });
+                    throw $exception;
+                }
             });
         } catch (LockTimeoutException) {
             throw new BackupException(

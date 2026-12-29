@@ -24,7 +24,7 @@ return new class extends Migration
             $table->string('storage_disk', 24);
             $table->string('storage_path', 255);
             $table->string('upload_mode', 24)->default('relay');
-            $table->string('multipart_upload_id', 191)->nullable();
+            $table->text('multipart_upload_id')->nullable();
             $table->unsignedInteger('chunk_size_bytes');
             $table->unsignedSmallInteger('total_chunks');
             $table->json('uploaded_chunks_json')->nullable();
