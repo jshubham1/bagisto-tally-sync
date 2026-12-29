@@ -6,6 +6,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\View\View;
 use OpenTally\BagistoTallySync\DataGrids\ReceivableDataGrid;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Repositories\TallyAdminPreferenceRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyUserAccessRepository;
@@ -51,8 +52,19 @@ class ReceivableController extends TallyAdminController
 
         $customSlabs = $this->parseCustomSlabs($request->input('slabs'));
 
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        $allowedLedgerGroups = CheckCompanyPermission::allowedLedgerGroups($access);
+
         $ageing = $company
-            ? $this->ageingService->computeAgeing((int) $company->id, $billType, $asOfDate, $customSlabs)
+            ? $this->ageingService->computeAgeing(
+                (int) $company->id,
+                $billType,
+                $asOfDate,
+                $customSlabs,
+                null,
+                $allowedLedgerGroups
+            )
             : null;
 
         return view('tally_sync::admin.receivables.index', array_merge($chrome, [

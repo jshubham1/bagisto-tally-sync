@@ -6,6 +6,7 @@ use Carbon\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
+use Illuminate\Support\Facades\URL;
 use OpenTally\BagistoTallySync\Contracts\TallyNotifierContract;
 use OpenTally\BagistoTallySync\Jobs\SendScheduledRemindersJob;
 use OpenTally\BagistoTallySync\Models\TallyCompany;
@@ -155,6 +156,10 @@ class ReminderService
                     ? ($company->settings_json['upi_vpa'] ?? null)
                     : null;
 
+                $publicPdfUrl = $ledger instanceof TallyLedger
+                    ? $this->buildSignedStatementPdfUrl($company, $ledger, $locale)
+                    : null;
+
                 $built = $this->buildReminderMessage(
                     $company,
                     [
@@ -166,6 +171,7 @@ class ReminderService
                     ],
                     $locale,
                     is_string($upiVpa) ? $upiVpa : null,
+                    $publicPdfUrl,
                 );
 
                 SendScheduledRemindersJob::dispatch($logId, [
@@ -179,6 +185,7 @@ class ReminderService
                     'amount_paise' => $dueAmountPaise,
                     'message' => $built['message'],
                     'upi_uri' => $built['upi_uri'],
+                    'statement_url' => $publicPdfUrl,
                     'wa_me_url' => $built['wa_me_url'],
                 ]);
 
@@ -252,6 +259,13 @@ class ReminderService
             'url' => $statementUrl ?? ($upiUri ?? ''),
         ], $resolvedLocale);
 
+        if (
+            $statementUrl !== null
+            && $upiUri !== null
+        ) {
+            $message .= ' | UPI: '.$upiUri;
+        }
+
         $mobile = isset($billContext['mobile']) ? (string) $billContext['mobile'] : '';
 
         $waMeUrl = $this->buildWaMeLink($mobile, $message);
@@ -259,6 +273,7 @@ class ReminderService
         return [
             'message' => $message,
             'upi_uri' => $upiUri,
+            'public_pdf_url' => $statementUrl,
             'wa_me_url' => $waMeUrl,
             'locale' => $resolvedLocale,
         ];
@@ -305,6 +320,12 @@ class ReminderService
 
         $resolvedUpi = $upiVpa ?? (is_array($company->settings_json) ? ($company->settings_json['upi_vpa'] ?? null) : null);
 
+        $resolvedStatementUrl = $statementUrl ?? $this->buildSignedStatementPdfUrl(
+            $company,
+            $ledger,
+            TallyLocale::normalize($locale)
+        );
+
         $built = $this->buildReminderMessage(
             $company,
             [
@@ -316,7 +337,7 @@ class ReminderService
             ],
             $locale,
             is_string($resolvedUpi) ? $resolvedUpi : null,
-            $statementUrl,
+            $resolvedStatementUrl,
         );
 
         $recipient = $this->resolveRecipient($channel, $ledger);
@@ -344,9 +365,12 @@ class ReminderService
                 'amount_paise' => $amountPaise,
                 'message' => $built['message'],
                 'upi_uri' => $built['upi_uri'],
+                'statement_url' => $resolvedStatementUrl,
             ]);
 
             return array_merge($built, [
+                'ledger_guid' => $ledgerGuid,
+                'party_name' => $ledger->name,
                 'log_id' => (int) $log->id,
                 'status' => $delivery['status'],
                 'provider_ref' => $delivery['provider_ref'] ?? null,
@@ -354,6 +378,8 @@ class ReminderService
         }
 
         return array_merge($built, [
+            'ledger_guid' => $ledgerGuid,
+            'party_name' => $ledger->name,
             'log_id' => (int) $log->id,
             'status' => 'clicked',
             'provider_ref' => null,
@@ -411,14 +437,17 @@ class ReminderService
 
         try {
             if ($channel === 'email') {
-                if ($recipient === '') {
+                if (
+                    $recipient === ''
+                    || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false
+                ) {
                     $status = 'failed';
                     $errorCode = 'missing_email';
                 } else {
-                    Mail::raw((string) ($payload['message'] ?? ''), static function ($mail) use ($recipient, $payload): void {
-                        $mail->to($recipient)
-                            ->subject('Payment Reminder - '.(string) ($payload['party_name'] ?? 'Invoice Due'));
-                    });
+                    Mail::to($recipient)->send(new TallyNotificationMail(
+                        'Payment Reminder - '.(string) ($payload['party_name'] ?? 'Invoice Due'),
+                        (string) ($payload['message'] ?? '')
+                    ));
                 }
             } else {
                 $result = $this->notifier->sendReminder($payload);
@@ -630,6 +659,27 @@ class ReminderService
         }
 
         return $ledger->mobile ?? $ledger->phone;
+    }
+
+    /**
+     * Build a 72-hour signed public statement PDF URL accessible without admin authentication.
+     */
+    protected function buildSignedStatementPdfUrl(TallyCompany $company, TallyLedger $ledger, string $locale): ?string
+    {
+        try {
+            return URL::temporarySignedRoute(
+                'tally_sync.api.public_pdf',
+                now()->addHours(72),
+                [
+                    'type' => 'statement',
+                    'id' => (int) $ledger->id,
+                    'company_id' => (int) $company->id,
+                    'locale' => $locale,
+                ]
+            );
+        } catch (Throwable) {
+            return null;
+        }
     }
 
     /**

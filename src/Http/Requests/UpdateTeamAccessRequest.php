@@ -35,7 +35,28 @@ class UpdateTeamAccessRequest extends FormRequest
             'can_approve_vouchers' => ['sometimes', 'boolean'],
             'voucher_permissions_json' => ['nullable', 'array'],
             'allowed_ledger_groups_json' => ['nullable', 'array'],
+            'allowed_ledger_groups_json.*' => ['nullable', 'string', 'max:191'],
             'allowed_stock_groups_json' => ['nullable', 'array'],
+            'allowed_stock_groups_json.*' => ['nullable', 'string', 'max:191'],
         ];
+    }
+
+    /**
+     * Normalize optional comma-separated group restrictions into clean string arrays.
+     */
+    protected function prepareForValidation(): void
+    {
+        foreach (['allowed_ledger_groups_json', 'allowed_stock_groups_json'] as $field) {
+            $value = $this->input($field);
+
+            if (is_string($value)) {
+                $parts = array_values(array_filter(
+                    array_map('trim', explode(',', $value)),
+                    static fn (string $entry): bool => $entry !== ''
+                ));
+
+                $this->merge([$field => $parts === [] ? null : $parts]);
+            }
+        }
     }
 }

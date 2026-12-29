@@ -86,7 +86,10 @@ return [
         'route' => [
             'admin.tally_sync.quotations.index',
             'admin.tally_sync.quotations.store',
+            'admin.tally_sync.quotations.view',
             'admin.tally_sync.quotations.update',
+            'admin.tally_sync.quotations.pdf',
+            'admin.tally_sync.quotations.share',
             'admin.tally_sync.quotations.convert',
             'admin.tally_sync.quotations.cancel',
         ],
@@ -144,6 +147,7 @@ return [
             'admin.tally_sync.reminders.send',
             'admin.tally_sync.reminders.rules.store',
             'admin.tally_sync.reminders.rules.update',
+            'admin.tally_sync.reminders.rules.toggle',
             'admin.tally_sync.reminders.rules.destroy',
         ],
         'sort' => 9,
@@ -163,6 +167,7 @@ return [
         'name' => 'tally_sync::app.acl.backups-manage',
         'route' => [
             'admin.tally_sync.backups.trigger',
+            'admin.tally_sync.backups.policy',
             'admin.tally_sync.backups.pin',
             'admin.tally_sync.backups.share',
         ],

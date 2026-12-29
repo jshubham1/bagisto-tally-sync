@@ -9,7 +9,10 @@
     ])
 
     <div class="mb-4">
-        <a href="{{ route('admin.tally_sync.stock.index') }}" class="secondary-button min-h-[38px] text-xs!">
+        <a
+            href="{{ route('admin.tally_sync.stock.index') }}"
+            class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
+        >
             &larr; @tallyLang('tally_sync::app.common.back')
         </a>
     </div>
@@ -39,9 +42,11 @@
                             </td>
                             <td class="py-2 pr-3">{{ $row->party_name ?: '—' }}</td>
                             <td class="py-2 pr-3 text-gray-500">{{ $row->godown_name ?: 'Main' }} {{ $row->batch_name ? '/ '.$row->batch_name : '' }}</td>
-                            <td class="py-2 pr-3 text-right font-mono">{{ rtrim(rtrim((string) $row->billed_qty, '0'), '.') }} {{ $row->unit }}</td>
-                            <td class="py-2 pr-3 text-right font-mono">{{ $row->rate }}</td>
-                            <td class="py-2 text-right font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $row->amount) }}</td>
+                            <td class="py-2 pr-3 text-right font-mono">{{ rtrim(rtrim((string) $row->billed_qty, '0'), '.') ?: '0' }} {{ $row->unit }}</td>
+                            <td class="py-2 pr-3 text-right font-mono">{{ $row->rate === null ? tally_t('tally_sync::app.common.restricted') : $row->rate }}</td>
+                            <td class="py-2 text-right font-mono font-bold">
+                                {{ $row->amount === null ? tally_t('tally_sync::app.common.restricted') : \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $row->amount) }}
+                            </td>
                         </tr>
                     @empty
                         <tr><td colspan="7" class="py-6 text-center text-gray-400">—</td></tr>

@@ -54,6 +54,7 @@ class AgeingService
      * Compute customizable-slab Receivables or Payables ageing with exact On Account residuals.
      *
      * @param  array<int, array{key: string, min: int, max: int|null}>|null  $customSlabs
+     * @param  array<int, string>|null  $allowedLedgerGroups
      * @return array<string, mixed>
      */
     public function computeAgeing(
@@ -62,12 +63,17 @@ class AgeingService
         ?string $asOfDate = null,
         ?array $customSlabs = null,
         ?string $ledgerGuid = null,
+        ?array $allowedLedgerGroups = null,
     ): array {
         $asOf = $asOfDate !== null
             ? Carbon::parse($asOfDate)->startOfDay()
             : Carbon::now('Asia/Kolkata')->startOfDay();
 
         $slabs = $this->normalizeSlabs($customSlabs ?? self::DEFAULT_SLABS);
+
+        $lowerAllowedGroups = $allowedLedgerGroups !== null && $allowedLedgerGroups !== []
+            ? array_values(array_unique(array_map(static fn (string $g): string => strtolower(trim($g)), $allowedLedgerGroups)))
+            : null;
 
         $billsQuery = DB::table('tally_outstanding_bills')
             ->where('tally_company_id', $companyId)
@@ -79,12 +85,10 @@ class AgeingService
             $billsQuery->where('ledger_guid', $ledgerGuid);
         }
 
-        $bills = $billsQuery->get();
-
         $primaryGroup = $billType === 'payable' ? 'sundry_creditors' : 'sundry_debtors';
 
         $ledgersQuery = DB::table('tally_ledgers')
-            ->select(['tally_guid', 'name', 'parent_group', 'mobile', 'email', 'closing_balance', 'credit_days'])
+            ->select(['tally_guid', 'name', 'parent_group', 'primary_group', 'mobile', 'email', 'closing_balance', 'credit_days'])
             ->where('tally_company_id', $companyId)
             ->whereNull('deleted_in_tally_at');
 
@@ -94,7 +98,28 @@ class AgeingService
             $ledgersQuery->where('primary_group', $primaryGroup);
         }
 
+        if ($lowerAllowedGroups !== null) {
+            $ledgersQuery->where(static function ($query) use ($lowerAllowedGroups): void {
+                $placeholders = implode(', ', array_fill(0, count($lowerAllowedGroups), '?'));
+
+                $query->whereRaw("LOWER(COALESCE(parent_group, '')) IN ({$placeholders})", $lowerAllowedGroups)
+                    ->orWhereRaw("LOWER(COALESCE(primary_group, '')) IN ({$placeholders})", $lowerAllowedGroups);
+            });
+        }
+
         $ledgers = $ledgersQuery->get()->keyBy('tally_guid');
+
+        if ($lowerAllowedGroups !== null) {
+            $allowedGuids = $ledgers->keys()->all();
+
+            if ($allowedGuids === []) {
+                $billsQuery->whereRaw('1 = 0');
+            } else {
+                $billsQuery->whereIn('ledger_guid', $allowedGuids);
+            }
+        }
+
+        $bills = $billsQuery->get();
 
         $partyRows = [];
 

@@ -43,6 +43,8 @@ it('seeds sandbox demo data idempotently, renders all hubs and reports 200 ok wi
         'status' => 1,
     ]);
 
+    expect(Artisan::call('tally-sync:seed-demo', ['--clean' => true]))->toBe(0);
+
     expect(Artisan::call('tally-sync:seed-demo'))->toBe(0);
 
     $company = TallyCompany::query()
@@ -212,6 +214,8 @@ it('formats ageing slab labels cleanly for not_due, default 120_plus, and custom
         ->and(AgeingService::formatSlabLabel('91_120'))->toBe('91-120d')
         ->and(AgeingService::formatSlabLabel('120_plus'))->toBe('120+d')
         ->and(AgeingService::formatSlabLabel('90_plus'))->toBe('90+d');
+
+    expect(Artisan::call('tally-sync:seed-demo', ['--clean' => true]))->toBe(0);
 
     expect(Artisan::call('tally-sync:seed-demo'))->toBe(0);
 

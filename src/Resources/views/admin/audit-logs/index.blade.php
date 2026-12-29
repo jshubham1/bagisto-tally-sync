@@ -38,7 +38,7 @@
                                         <a
                                             href="{{ route('admin.tally_sync.audit_logs.xml', $log->id) }}"
                                             target="_blank"
-                                            class="secondary-button min-h-[32px] text-[11px]!"
+                                            class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[36px]"
                                         >
                                             @tallyLang('tally_sync::app.audit.decrypt-xml')
                                         </a>

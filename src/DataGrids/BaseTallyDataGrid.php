@@ -2,6 +2,8 @@
 
 namespace OpenTally\BagistoTallySync\DataGrids;
 
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
+use OpenTally\BagistoTallySync\Models\TallyCompanyUserAccess;
 use Webkul\DataGrid\DataGrid;
 
 abstract class BaseTallyDataGrid extends DataGrid
@@ -41,5 +43,13 @@ abstract class BaseTallyDataGrid extends DataGrid
         }
 
         return 0;
+    }
+
+    /**
+     * Resolve the active non-super-admin company RBAC assignment for scoping DataGrid output.
+     */
+    protected function resolveCompanyAccess(): ?TallyCompanyUserAccess
+    {
+        return CheckCompanyPermission::resolveActiveAccess(request());
     }
 }

@@ -15,7 +15,7 @@
             <form
                 method="POST"
                 action="{{ route('admin.tally_sync.team_access.update') }}"
-                class="box-shadow rounded-xl bg-white p-4 dark:bg-gray-900"
+                class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900"
             >
                 @csrf
                 <input type="hidden" name="company_id" value="{{ $activeCompany->id }}" />
@@ -25,18 +25,25 @@
                 </h2>
 
                 <div class="space-y-3 text-xs">
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1 block font-bold">Admin User</label>
-                        <select name="admin_id" required class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100">
+                        <select
+                            name="admin_id"
+                            required
+                            class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-2.5 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                        >
                             @foreach ($admins as $adm)
                                 <option value="{{ $adm->id }}">{{ $adm->name }} ({{ $adm->email }})</option>
                             @endforeach
                         </select>
                     </div>
 
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1 block font-bold">Role Preset</label>
-                        <select name="role_preset" class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100">
+                        <select
+                            name="role_preset"
+                            class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-2.5 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                        >
                             <option value="owner">@tallyLang('tally_sync::app.team.preset-owner')</option>
                             <option value="accountant">@tallyLang('tally_sync::app.team.preset-accountant')</option>
                             <option value="sales_staff">@tallyLang('tally_sync::app.team.preset-sales-staff')</option>
@@ -56,21 +63,53 @@
                             'can_manage_backups' => 'Manage Cloud Backups',
                             'can_approve_vouchers' => 'Approve Pending Vouchers',
                         ] as $flag => $label)
-                            <label class="flex items-center gap-2">
+                            <label class="flex min-h-[44px] cursor-pointer items-center gap-2.5 md:min-h-[30px]">
                                 <input type="hidden" name="{{ $flag }}" value="0" />
-                                <input type="checkbox" name="{{ $flag }}" value="1" />
+                                <input type="checkbox" name="{{ $flag }}" value="1" class="h-5 w-5 rounded border-gray-300" />
                                 <span>{{ $label }}</span>
                             </label>
                         @endforeach
                     </div>
 
-                    <button type="submit" class="primary-button min-h-[40px] w-full text-xs!">
+                    @if (! empty($ledgerGroups))
+                        <div class="min-w-0">
+                            <label class="mb-1 block font-bold">Allowed Ledger Groups (Optional Scope)</label>
+                            <select
+                                name="allowed_ledger_groups_json[]"
+                                multiple
+                                size="4"
+                                class="w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white p-2 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:text-xs"
+                            >
+                                @foreach ($ledgerGroups as $grp)
+                                    <option value="{{ $grp }}">{{ $grp }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+
+                    @if (! empty($stockGroups))
+                        <div class="min-w-0">
+                            <label class="mb-1 block font-bold">Allowed Stock Groups (Optional Scope)</label>
+                            <select
+                                name="allowed_stock_groups_json[]"
+                                multiple
+                                size="4"
+                                class="w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white p-2 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:text-xs"
+                            >
+                                @foreach ($stockGroups as $sGrp)
+                                    <option value="{{ $sGrp }}">{{ $sGrp }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                    @endif
+
+                    <button type="submit" class="primary-button min-h-[44px] w-full text-xs! md:min-h-[40px]">
                         @tallyLang('tally_sync::app.common.save')
                     </button>
                 </div>
             </form>
 
-            <div class="box-shadow rounded-xl bg-white p-4 dark:bg-gray-900 lg:col-span-2">
+            <div class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900 lg:col-span-2">
                 <h2 class="mb-3 text-sm font-bold text-gray-900 dark:text-white">
                     Assigned Company Team Members ({{ $assignments->count() }})
                 </h2>
@@ -81,7 +120,7 @@
                             <tr class="border-b border-gray-200 text-gray-500 dark:border-gray-800">
                                 <th class="py-2 pr-3">Staff</th>
                                 <th class="py-2 pr-3">Preset</th>
-                                <th class="py-2 pr-3">Financials</th>
+                                <th class="py-2 pr-3">Financials &amp; Cost</th>
                                 <th class="py-2 pr-3">Backups / Approvals</th>
                                 <th class="py-2 text-right">Actions</th>
                             </tr>
@@ -101,6 +140,7 @@
                                         BS:{{ $row->can_view_balance_sheet ? 'Y' : 'N' }}
                                         TB:{{ $row->can_view_trial_balance ? 'Y' : 'N' }}
                                         CB:{{ $row->can_view_cash_bank ? 'Y' : 'N' }}
+                                        COST:{{ $row->can_view_purchase_cost ? 'Y' : 'N' }}
                                     </td>
                                     <td class="py-2.5 pr-3 font-mono text-[11px]">
                                         BKP:{{ $row->can_manage_backups ? 'Y' : 'N' }}
@@ -110,7 +150,7 @@
                                         <form method="POST" action="{{ route('admin.tally_sync.team_access.destroy', $row->id) }}">
                                             @csrf
                                             @method('DELETE')
-                                            <button type="submit" class="rounded bg-rose-50 px-2.5 py-1 text-[11px] font-bold text-rose-700">
+                                            <button type="submit" class="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 md:min-h-[34px]">
                                                 @tallyLang('tally_sync::app.common.delete')
                                             </button>
                                         </form>

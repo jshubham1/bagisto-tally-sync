@@ -5,19 +5,28 @@ namespace OpenTally\BagistoTallySync\Http\Controllers\Admin;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\View\View;
+use OpenTally\BagistoTallySync\Contracts\TallyNotifierContract;
 use OpenTally\BagistoTallySync\DataGrids\QuotationDataGrid;
 use OpenTally\BagistoTallySync\Exceptions\OutboxValidationException;
 use OpenTally\BagistoTallySync\Http\Requests\ConvertQuotationRequest;
 use OpenTally\BagistoTallySync\Http\Requests\StoreQuotationRequest;
 use OpenTally\BagistoTallySync\Models\TallyQuotation;
 use OpenTally\BagistoTallySync\Repositories\TallyAdminPreferenceRepository;
+use OpenTally\BagistoTallySync\Repositories\TallyCommunicationLogRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyUserAccessRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyLedgerRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyQuotationRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyStockItemRepository;
+use OpenTally\BagistoTallySync\Services\PdfRendererService;
 use OpenTally\BagistoTallySync\Services\QuotationService;
+use OpenTally\BagistoTallySync\Services\TallyNotificationMail;
+use OpenTally\BagistoTallySync\Support\PaiseFormatter;
+use OpenTally\BagistoTallySync\Support\TallyLocale;
+use Throwable;
 
 class QuotationController extends TallyAdminController
 {
@@ -31,7 +40,10 @@ class QuotationController extends TallyAdminController
         protected TallyQuotationRepository $quotationRepository,
         protected TallyLedgerRepository $ledgerRepository,
         protected TallyStockItemRepository $stockItemRepository,
+        protected TallyCommunicationLogRepository $communicationLogRepository,
         protected QuotationService $quotationService,
+        protected PdfRendererService $pdfRendererService,
+        protected TallyNotifierContract $notifier,
     ) {}
 
     /**
@@ -79,8 +91,18 @@ class QuotationController extends TallyAdminController
                 ->get(['id', 'tally_guid', 'name', 'hsn_code', 'base_unit', 'gst_rate', 'standard_price', 'closing_rate'])
             : collect();
 
+        $editingQuotation = null;
+
+        if (
+            $company
+            && is_numeric($request->input('edit'))
+        ) {
+            $editingQuotation = $quotations->firstWhere('id', (int) $request->input('edit'));
+        }
+
         return view('tally_sync::admin.quotations.index', array_merge($chrome, [
             'quotations' => $quotations,
+            'editingQuotation' => $editingQuotation,
             'ledgers' => $ledgers,
             'stockItems' => $stockItems,
             'defaultDate' => now('Asia/Kolkata')->format('Y-m-d'),
@@ -88,7 +110,37 @@ class QuotationController extends TallyAdminController
     }
 
     /**
-     * Create a new non-accounting quotation with exact integer-paise line totals.
+     * Return a single quotation with its multi-item payload and PDF URLs for editing or inspection.
+     */
+    public function show(Request $request, int $id): JsonResponse|RedirectResponse
+    {
+        $company = $this->resolveAuthorizedCompany(
+            $request,
+            $this->companyRepository,
+            $this->accessRepository,
+            $this->preferenceRepository
+        );
+
+        $quotation = $this->findCompanyQuotation($company?->id ?? 0, $id);
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'quotation' => $quotation,
+                'pdf_url' => route('admin.tally_sync.quotations.pdf', $quotation->id),
+                'public_pdf_url' => $this->pdfRendererService->signedPublicPdfUrl(
+                    'quotation',
+                    (int) $quotation->id,
+                    (int) $company->id,
+                    ['locale' => TallyLocale::code()]
+                ),
+            ]);
+        }
+
+        return redirect()->route('admin.tally_sync.quotations.index', ['edit' => $quotation->id]);
+    }
+
+    /**
+     * Create a new non-accounting multi-item quotation with exact integer-paise line totals.
      */
     public function store(StoreQuotationRequest $request): JsonResponse|RedirectResponse
     {
@@ -133,7 +185,7 @@ class QuotationController extends TallyAdminController
     }
 
     /**
-     * Update an unconverted quotation and recalculate line and tax totals.
+     * Update an unconverted multi-item quotation and recalculate line and tax totals.
      */
     public function update(StoreQuotationRequest $request, int $id): JsonResponse|RedirectResponse
     {
@@ -169,6 +221,176 @@ class QuotationController extends TallyAdminController
         }
 
         return back()->with('success', $message);
+    }
+
+    /**
+     * Stream a branded Quotation PDF with multi-item breakdown, HSN summary, and dynamic UPI QR.
+     */
+    public function pdf(Request $request, int $id): Response
+    {
+        $company = $this->resolveAuthorizedCompany(
+            $request,
+            $this->companyRepository,
+            $this->accessRepository,
+            $this->preferenceRepository
+        );
+
+        $quotation = $this->findCompanyQuotation($company?->id ?? 0, $id);
+
+        $locale = TallyLocale::normalize((string) $request->input('locale', TallyLocale::code()));
+
+        $bytes = $this->pdfRendererService->renderQuotationPdf($company, $quotation, $locale);
+
+        $safeNumber = preg_replace('/[^a-zA-Z0-9_-]/', '-', (string) $quotation->quote_number) ?: 'quotation';
+
+        return response($bytes, 200, [
+            'Content-Type' => 'application/pdf',
+            'Content-Disposition' => 'inline; filename="quotation-'.$safeNumber.'.pdf"',
+        ]);
+    }
+
+    /**
+     * Share a quotation over WhatsApp or Email with a 72-hour signed public PDF link.
+     */
+    public function share(Request $request, int $id): JsonResponse|RedirectResponse
+    {
+        $company = $this->resolveAuthorizedCompany(
+            $request,
+            $this->companyRepository,
+            $this->accessRepository,
+            $this->preferenceRepository
+        );
+
+        $quotation = $this->findCompanyQuotation($company?->id ?? 0, $id);
+
+        $channel = in_array($request->input('channel'), ['whatsapp_wa_me', 'whatsapp_cloud', 'email'], true)
+            ? (string) $request->input('channel')
+            : 'whatsapp_wa_me';
+
+        $locale = TallyLocale::normalize((string) $request->input('locale', TallyLocale::code()));
+
+        $recipient = trim((string) ($request->input('recipient') ?: ($quotation->party_mobile ?? '')));
+
+        $publicPdfUrl = $this->pdfRendererService->signedPublicPdfUrl(
+            'quotation',
+            (int) $quotation->id,
+            (int) $company->id,
+            ['locale' => $locale]
+        );
+
+        $amountFormatted = PaiseFormatter::formatInrDecimal((string) $quotation->total_amount);
+
+        $shareMessage = sprintf(
+            '%s — Quotation %s for %s (%s). Download PDF: %s',
+            $company->name,
+            $quotation->quote_number,
+            $quotation->party_name,
+            $amountFormatted,
+            $publicPdfUrl
+        );
+
+        $waMeUrl = null;
+
+        $status = 'sent';
+
+        $providerRef = null;
+
+        $errorCode = null;
+
+        if ($channel === 'whatsapp_wa_me') {
+            $digits = preg_replace('/[^0-9]/', '', $recipient);
+
+            if (
+                is_string($digits)
+                && strlen($digits) === 10
+            ) {
+                $digits = '91'.$digits;
+            }
+
+            $waMeUrl = (is_string($digits) && strlen($digits) >= 10)
+                ? 'https://wa.me/'.$digits.'?text='.rawurlencode($shareMessage)
+                : 'https://wa.me/?text='.rawurlencode($shareMessage);
+
+            $status = 'clicked';
+        } elseif ($channel === 'email') {
+            if (
+                $recipient === ''
+                || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false
+            ) {
+                $status = 'failed';
+                $errorCode = 'missing_email';
+            } else {
+                try {
+                    $pdfBytes = $this->pdfRendererService->renderQuotationPdf($company, $quotation, $locale);
+
+                    Mail::to($recipient)->send(new TallyNotificationMail(
+                        "{$company->name} — Quotation {$quotation->quote_number}",
+                        $shareMessage,
+                        $pdfBytes,
+                        "quotation-{$quotation->quote_number}.pdf",
+                        'application/pdf'
+                    ));
+                } catch (Throwable) {
+                    $status = 'failed';
+                    $errorCode = 'mail_delivery_failed';
+                }
+            }
+        } elseif ($channel === 'whatsapp_cloud') {
+            $delivery = $this->notifier->sendReminder([
+                'company_id' => (int) $company->id,
+                'quotation_id' => (int) $quotation->id,
+                'party_name' => (string) $quotation->party_name,
+                'recipient' => $recipient,
+                'locale' => $locale,
+                'message' => $shareMessage,
+                'statement_url' => $publicPdfUrl,
+                'channel' => 'whatsapp_cloud',
+            ]);
+
+            $status = (string) ($delivery['status'] ?? 'sent');
+
+            $providerRef = isset($delivery['provider_ref']) ? (string) $delivery['provider_ref'] : null;
+
+            $errorCode = isset($delivery['error_code']) ? (string) $delivery['error_code'] : null;
+        }
+
+        $this->communicationLogRepository->create([
+            'tally_company_id' => (int) $company->id,
+            'dedupe_key' => null,
+            'channel' => $channel,
+            'message_type' => 'quotation_share',
+            'ledger_guid' => $quotation->party_ledger_guid,
+            'reference_type' => 'tally_quotation',
+            'reference_id' => (int) $quotation->id,
+            'recipient_masked' => $recipient !== '' ? substr($recipient, 0, 2).'****'.substr($recipient, -2) : null,
+            'locale' => $locale,
+            'status' => $status,
+            'provider_ref' => $providerRef,
+            'error_code' => $errorCode,
+            'sent_by_admin_id' => (int) auth()->guard('admin')->id(),
+            'sent_at' => $status === 'failed' ? null : now(),
+        ]);
+
+        if ($status !== 'failed') {
+            $quotation = $this->quotationService->markSent($quotation);
+        }
+
+        $message = tally_t('tally_sync::app.vouchers.shared-success');
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'quotation' => $quotation,
+                'status' => $status,
+                'wa_me_url' => $waMeUrl,
+                'public_pdf_url' => $publicPdfUrl,
+                'message' => $message,
+            ]);
+        }
+
+        return back()
+            ->with('success', $message)
+            ->with('tally_wa_me_url', $waMeUrl)
+            ->with('tally_public_pdf_url', $publicPdfUrl);
     }
 
     /**

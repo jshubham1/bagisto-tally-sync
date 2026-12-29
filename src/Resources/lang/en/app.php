@@ -98,6 +98,12 @@ return [
         'yes' => 'Yes',
         'no' => 'No',
         'back' => 'Back',
+        'restricted' => 'Restricted',
+        'open-whatsapp' => 'Open WhatsApp (wa.me)',
+        'public-pdf-link' => 'Public PDF Link',
+        'add-item' => '+ Add Item',
+        'remove' => 'Remove',
+        'toggle-status' => 'Toggle ON/OFF',
     ],
 
     'dashboard' => [
@@ -191,6 +197,16 @@ return [
         'create-stock-item' => 'Create Stock Item',
         'debit-leg' => 'Debit Entries (Dr)',
         'credit-leg' => 'Credit Entries (Cr)',
+        'inventory-lines' => 'Inventory Item Lines',
+        'bill-allocations' => 'Bill Allocations (Agst Ref / Advance)',
+        'bank-allocations' => 'Bank / Cheque / UTR Details',
+        'cn-dn-details' => 'Credit / Debit Note GST Details',
+        'inward-production' => 'Inward (Destination)',
+        'outward-consumption' => 'Outward (Source)',
+        'download-quotation-pdf' => 'Quotation PDF',
+        'share-whatsapp' => 'WhatsApp Share',
+        'cancel-quotation' => 'Cancel Quotation',
+        'edit-quotation' => 'Edit Quotation',
         'types' => [
             'sales' => 'Sales Invoice',
             'quotation' => 'Quotation / Estimate',
@@ -293,6 +309,8 @@ return [
         'unmapped-success' => 'SKU mapping removed.',
         'sync-completed' => 'Opt-in catalog sync completed (:count products updated).',
         'price-override-saved' => 'Super-Admin catalog price sync override updated.',
+        'create-po' => 'Create Purchase Order',
+        'dry-run-no-changes' => 'No catalog fields require changes in this dry-run.',
     ],
 
     'parties' => [
@@ -324,6 +342,10 @@ return [
         'quick-called' => 'Called — phone unanswered',
         'quick-sent-ledger' => 'Sent ledger statement for confirmation',
         'quick-dispute' => 'Rate / quantity clarification pending',
+        'ageing-breakdown' => 'Outstanding Ageing Breakdown',
+        'running-statement' => 'Ledger Statement (Running Dr/Cr Balance)',
+        'running-balance' => 'Running Balance',
+        'open-html-statement' => 'View Printable Statement',
     ],
 
     'ageing' => [
@@ -337,6 +359,10 @@ return [
         'rule-deleted' => 'Auto-reminder rule deleted.',
         'rules-title' => 'Cloud Auto-Reminder Rules',
         'logs-title' => 'Recent Reminder & Share Activity',
+        'instant-reminder' => 'Send Instant Payment Reminder',
+        'cadence-daily' => 'Daily',
+        'edit-rule' => 'Edit Rule',
+        'whatsapp-ready' => 'WhatsApp Message Ready — Tap Below to Launch',
     ],
 
     'backups' => [
@@ -361,6 +387,9 @@ return [
         'col-size' => 'Encrypted Size',
         'col-folder' => 'Company Folder',
         'col-created' => 'Captured At',
+        'schedule-title' => 'Automated Cloud Backup Schedule',
+        'schedule-cadence' => 'Backup Frequency',
+        'schedule-time' => 'Run Time (IST)',
     ],
 
     'setup' => [

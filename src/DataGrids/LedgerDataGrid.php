@@ -4,6 +4,7 @@ namespace OpenTally\BagistoTallySync\DataGrids;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Support\SignPresenter;
 
 class LedgerDataGrid extends BaseTallyDataGrid
@@ -23,10 +24,14 @@ class LedgerDataGrid extends BaseTallyDataGrid
     protected $sortOrder = 'asc';
 
     /**
-     * Prepare the multi-DB query builder for synced Tally party and account ledgers.
+     * Prepare the multi-DB query builder for synced Tally party ledgers with RBAC scoping.
      */
     public function prepareQueryBuilder(): Builder
     {
+        $tablePrefix = DB::getTablePrefix();
+
+        $allowedGroups = CheckCompanyPermission::allowedLedgerGroups($this->resolveCompanyAccess());
+
         $queryBuilder = DB::table('tally_ledgers')
             ->select([
                 'tally_ledgers.id',
@@ -41,6 +46,20 @@ class LedgerDataGrid extends BaseTallyDataGrid
             ])
             ->where('tally_ledgers.tally_company_id', $this->resolveCompanyId())
             ->whereNull('tally_ledgers.deleted_in_tally_at');
+
+        if (
+            $allowedGroups !== null
+            && $allowedGroups !== []
+        ) {
+            $lower = array_values(array_unique(array_map(static fn (string $g): string => strtolower($g), $allowedGroups)));
+
+            $placeholders = implode(', ', array_fill(0, count($lower), '?'));
+
+            $queryBuilder->where(static function ($query) use ($tablePrefix, $placeholders, $lower): void {
+                $query->whereRaw("LOWER(COALESCE({$tablePrefix}tally_ledgers.parent_group, '')) IN ({$placeholders})", $lower)
+                    ->orWhereRaw("LOWER(COALESCE({$tablePrefix}tally_ledgers.primary_group, '')) IN ({$placeholders})", $lower);
+            });
+        }
 
         $group = trim((string) request()->input('primary_group', ''));
 

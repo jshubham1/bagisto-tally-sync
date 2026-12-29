@@ -8,6 +8,7 @@ use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Models\TallyCompany;
 use OpenTally\BagistoTallySync\Repositories\TallyAdminPreferenceRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyRepository;
@@ -84,7 +85,9 @@ class ReportController extends TallyAdminController
         $period = $this->analyticsService->resolveIndianFyRange(
             $request->input('fy'),
             $request->input('from'),
-            $request->input('to')
+            $request->input('to'),
+            null,
+            $request->input('period_mode')
         );
 
         $snapshots = $company
@@ -121,16 +124,25 @@ class ReportController extends TallyAdminController
         $period = $this->analyticsService->resolveIndianFyRange(
             $request->input('fy'),
             $request->input('from'),
-            $request->input('to')
+            $request->input('to'),
+            null,
+            $request->input('period_mode')
         );
 
-        $data = $this->compileReportData($company, $reportType, $period, $request);
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        $canViewPurchaseCost = CheckCompanyPermission::canViewPurchaseCost($access);
+
+        $data = $this->compileReportData($company, $reportType, $period, $request, $canViewPurchaseCost);
+
+        $structuredReport = $this->pdfRendererService->normalizeReportTables($reportType, $data);
 
         if ($request->expectsJson()) {
             return response()->json([
                 'report_type' => $reportType,
                 'period' => $period,
                 'data' => $data,
+                'structured' => $structuredReport,
             ]);
         }
 
@@ -142,6 +154,8 @@ class ReportController extends TallyAdminController
             'reportType' => $reportType,
             'period' => $period,
             'reportData' => $data,
+            'structuredReport' => $structuredReport,
+            'canViewPurchaseCost' => $canViewPurchaseCost,
             'axis' => (string) $request->input('axis', 'party'),
             'registerType' => (string) $request->input('voucher_type', 'sales'),
         ]));
@@ -171,14 +185,23 @@ class ReportController extends TallyAdminController
         $period = $this->analyticsService->resolveIndianFyRange(
             $request->input('fy'),
             $request->input('from'),
-            $request->input('to')
+            $request->input('to'),
+            null,
+            $request->input('period_mode')
         );
+
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        $canViewPurchaseCost = CheckCompanyPermission::canViewPurchaseCost($access);
 
         $format = strtolower(trim((string) $request->input('format', 'csv')));
 
         $locale = TallyLocale::normalize((string) $request->input('locale', TallyLocale::code()));
 
-        if ($reportType === 'gst_summary') {
+        if (
+            $reportType === 'gst_summary'
+            && $format !== 'pdf'
+        ) {
             if ($format === 'json') {
                 $json = $this->analyticsService->exportGstJson((int) $company->id, $period['from'], $period['to']);
 
@@ -204,14 +227,18 @@ class ReportController extends TallyAdminController
             $reportType === 'monthly_business_report'
             || $format === 'pdf'
         ) {
-            $data = $this->compileReportData($company, $reportType, $period, $request);
+            $data = $this->compileReportData($company, $reportType, $period, $request, $canViewPurchaseCost);
 
             if ($reportType === 'monthly_business_report') {
                 $pdfBytes = $this->pdfRendererService->renderMonthlyReportPdf($company, $data, $locale);
             } else {
-                $html = $this->buildGenericReportPdfHtml($company, $reportType, $period, $data, $locale);
-
-                $pdfBytes = $this->pdfRendererService->renderHtmlToPdf($html, $locale);
+                $pdfBytes = $this->pdfRendererService->renderFinancialReportPdf(
+                    $company,
+                    $reportType,
+                    $period,
+                    $data,
+                    $locale
+                );
             }
 
             return response($pdfBytes, 200, [
@@ -220,7 +247,7 @@ class ReportController extends TallyAdminController
             ]);
         }
 
-        $data = $this->compileReportData($company, $reportType, $period, $request);
+        $data = $this->compileReportData($company, $reportType, $period, $request, $canViewPurchaseCost);
 
         $csv = $this->buildCsvFromReportData($reportType, $data);
 
@@ -287,6 +314,7 @@ class ReportController extends TallyAdminController
         string $reportType,
         array $period,
         Request $request,
+        bool $canViewPurchaseCost = true,
     ): array {
         $companyId = (int) $company->id;
 
@@ -299,8 +327,20 @@ class ReportController extends TallyAdminController
                 ->orderByDesc('voucher_date')
                 ->orderByDesc('id')
                 ->limit(250)
-                ->get(['id', 'voucher_date', 'voucher_type', 'voucher_number', 'party_name', 'total_amount', 'is_optional', 'is_cancelled'])
-                ->toArray();
+                ->get(['id', 'voucher_date', 'voucher_type', 'voucher_type_parent', 'voucher_number', 'party_name', 'total_amount', 'is_optional', 'is_cancelled'])
+                ->map(static function ($row) use ($canViewPurchaseCost): array {
+                    $arr = $row->toArray();
+
+                    if (
+                        ! $canViewPurchaseCost
+                        && in_array((string) ($arr['voucher_type_parent'] ?? ''), ['purchase', 'purchase_order', 'receipt_note', 'debit_note'], true)
+                    ) {
+                        $arr['total_amount'] = null;
+                    }
+
+                    return $arr;
+                })
+                ->all();
 
             return ['mode' => 'day_book', 'rows' => $rows];
         }
@@ -347,7 +387,7 @@ class ReportController extends TallyAdminController
         }
 
         if ($reportType === 'voucher_register') {
-            return $this->compileMultiAxisVoucherRegister($companyId, $period, $request);
+            return $this->compileMultiAxisVoucherRegister($companyId, $period, $request, $canViewPurchaseCost);
         }
 
         $snapshot = $this->reportSnapshotService->getLatestSnapshot($companyId, $reportType);
@@ -364,14 +404,37 @@ class ReportController extends TallyAdminController
      * @param  array{from: string, to: string, fy_label: string}  $period
      * @return array<string, mixed>
      */
-    protected function compileMultiAxisVoucherRegister(int $companyId, array $period, Request $request): array
-    {
+    protected function compileMultiAxisVoucherRegister(
+        int $companyId,
+        array $period,
+        Request $request,
+        bool $canViewPurchaseCost = true,
+    ): array {
         $voucherType = (string) $request->input('voucher_type', 'sales');
 
-        $allowedTypes = ['sales', 'purchase', 'receipt', 'payment', 'credit_note', 'debit_note', 'sales_order', 'purchase_order', 'all'];
+        $allowedTypes = [
+            'sales',
+            'purchase',
+            'receipt',
+            'payment',
+            'credit_note',
+            'debit_note',
+            'sales_order',
+            'purchase_order',
+            'journal',
+            'contra',
+            'all',
+        ];
 
         if (! in_array($voucherType, $allowedTypes, true)) {
             $voucherType = 'sales';
+        }
+
+        if (
+            ! $canViewPurchaseCost
+            && in_array($voucherType, ['purchase', 'purchase_order', 'debit_note'], true)
+        ) {
+            abort(403, 'Purchase cost visibility permission is required.');
         }
 
         $axis = (string) $request->input('axis', 'party');
@@ -575,7 +638,7 @@ class ReportController extends TallyAdminController
     }
 
     /**
-     * Render a minimal printable HTML table for PDF export of arbitrary Tally reports.
+     * Render structured printable HTML tables for PDF export of any Tally or SQL report.
      *
      * @param  array{from: string, to: string, fy_label: string}  $period
      * @param  array<string, mixed>  $data
@@ -587,16 +650,12 @@ class ReportController extends TallyAdminController
         array $data,
         string $locale,
     ): string {
-        $font = $locale === TallyLocale::HINDI ? 'freesans' : "'DejaVu Sans'";
-
-        $title = e(strtoupper(str_replace('_', ' ', $reportType)));
-
-        $companyName = e($company->name);
-
-        $periodLabel = e("{$period['from']} to {$period['to']}");
-
-        $jsonPretty = e((string) json_encode($data, JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
-
-        return "<!DOCTYPE html><html><head><meta charset=\"UTF-8\"><style>body{font-family:{$font},sans-serif;font-size:11px;padding:18px;}pre{white-space:pre-wrap;font-size:10px;background:#f8fafc;border:1px solid #cbd5e1;padding:10px;}</style></head><body><h1>{$companyName} — {$title}</h1><p>{$periodLabel}</p><pre>{$jsonPretty}</pre></body></html>";
+        return $this->pdfRendererService->renderFinancialReportHtml(
+            $company,
+            $reportType,
+            $period,
+            $data,
+            $locale
+        );
     }
 }

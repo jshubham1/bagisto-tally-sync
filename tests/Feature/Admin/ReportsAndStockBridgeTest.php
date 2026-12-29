@@ -77,7 +77,8 @@ it('renders authoritative snapshots, multi-axis registers, gst exports, monthly 
 
     $this->get(route('admin.tally_sync.reports.show', 'profit_and_loss'))
         ->assertOk()
-        ->assertSee('250000');
+        ->assertSee('2,500.00')
+        ->assertDontSee('<pre', false);
 
     $this->get(route('admin.tally_sync.reports.show', ['reportType' => 'voucher_register', 'axis' => 'party']))
         ->assertOk()

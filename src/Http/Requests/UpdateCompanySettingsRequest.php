@@ -46,6 +46,11 @@ class UpdateCompanySettingsRequest extends FormRequest
             'default_bank_ledger_guid' => ['nullable', 'string', 'max:64'],
             'default_round_off_ledger_guid' => ['nullable', 'string', 'max:64'],
             'default_godown_guid' => ['nullable', 'string', 'max:64'],
+            'digest_email' => ['nullable', 'email', 'max:191'],
+            'monthly_report_email' => ['nullable', 'email', 'max:191'],
+            'backup_enabled' => ['sometimes', 'boolean'],
+            'backup_cadence' => ['nullable', 'string', Rule::in(['daily', 'weekly', 'monthly', 'manual'])],
+            'backup_time_ist' => ['nullable', 'string', 'regex:/^\d{2}:\d{2}$/'],
         ];
     }
 
@@ -65,6 +70,10 @@ class UpdateCompanySettingsRequest extends FormRequest
             'default_bank_ledger_guid' => InputNormalizer::nullableString($this->input('default_bank_ledger_guid'), 64),
             'default_round_off_ledger_guid' => InputNormalizer::nullableString($this->input('default_round_off_ledger_guid'), 64),
             'default_godown_guid' => InputNormalizer::nullableString($this->input('default_godown_guid'), 64),
+            'digest_email' => InputNormalizer::nullableString($this->input('digest_email'), 191),
+            'monthly_report_email' => InputNormalizer::nullableString($this->input('monthly_report_email'), 191),
+            'backup_cadence' => InputNormalizer::nullableString($this->input('backup_cadence'), 20),
+            'backup_time_ist' => InputNormalizer::nullableString($this->input('backup_time_ist'), 5),
         ]);
     }
 }

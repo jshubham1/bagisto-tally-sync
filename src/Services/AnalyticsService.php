@@ -10,6 +10,7 @@ use OpenTally\BagistoTallySync\Repositories\TallyLedgerRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyPartyNoteRepository;
 use OpenTally\BagistoTallySync\Support\GstValidator;
 use OpenTally\BagistoTallySync\Support\PaiseFormatter;
+use OpenTally\BagistoTallySync\Support\SignPresenter;
 
 class AnalyticsService
 {
@@ -23,29 +24,52 @@ class AnalyticsService
     ) {}
 
     /**
-     * Resolve an Indian financial year (Apr 1 to Mar 31) or custom date window.
+     * Resolve an Indian financial year (Apr 1 to Mar 31) or explicit custom date window.
      *
      * @return array{from: string, to: string, fy_label: string}
      */
-    public function resolveIndianFyRange(?string $fy = null, ?string $from = null, ?string $to = null, ?Carbon $referenceDate = null): array
-    {
+    public function resolveIndianFyRange(
+        ?string $fy = null,
+        ?string $from = null,
+        ?string $to = null,
+        ?Carbon $referenceDate = null,
+        ?string $periodMode = null,
+    ): array {
+        $fyClean = $fy !== null && trim($fy) !== '' ? trim($fy) : null;
+
+        $fromClean = $from !== null && trim($from) !== '' ? trim($from) : null;
+
+        $toClean = $to !== null && trim($to) !== '' ? trim($to) : null;
+
+        $modeClean = strtolower(trim((string) ($periodMode ?? '')));
+
+        $hasValidDates = $fromClean !== null
+            && $toClean !== null
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $fromClean) === 1
+            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $toClean) === 1;
+
+        $hasValidFy = $fyClean !== null
+            && preg_match('/^(\d{4})[-_\/]?(\d{2,4})?$/', $fyClean, $matches) === 1;
+
         if (
-            $from !== null
-            && $to !== null
-            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $from)
-            && preg_match('/^\d{4}-\d{2}-\d{2}$/', $to)
+            $hasValidDates
+            && (
+                $modeClean === 'custom'
+                || ! $hasValidFy
+            )
         ) {
+            $start = $fromClean <= $toClean ? $fromClean : $toClean;
+
+            $end = $fromClean <= $toClean ? $toClean : $fromClean;
+
             return [
-                'from' => $from,
-                'to' => $to,
-                'fy_label' => "{$from} to {$to}",
+                'from' => $start,
+                'to' => $end,
+                'fy_label' => "{$start} to {$end}",
             ];
         }
 
-        if (
-            $fy !== null
-            && preg_match('/^(\d{4})[-_\/]?(\d{2,4})?$/', trim($fy), $matches)
-        ) {
+        if ($hasValidFy) {
             $startYear = (int) $matches[1];
         } else {
             $now = ($referenceDate ?? Carbon::now('Asia/Kolkata'))->copy();
@@ -61,6 +85,171 @@ class AnalyticsService
             'from' => sprintf('%04d-04-01', $startYear),
             'to' => sprintf('%04d-03-31', $endYear),
             'fy_label' => sprintf('FY %04d-%s', $startYear, $shortEnd),
+        ];
+    }
+
+    /**
+     * Resolve quick dashboard date presets in Asia/Kolkata timezone.
+     *
+     * @return array{from: string, to: string, fy_label: string}|null
+     */
+    public function resolvePeriodPreset(?string $preset, ?Carbon $referenceDate = null): ?array
+    {
+        $key = strtolower(trim((string) ($preset ?? '')));
+
+        if ($key === '') {
+            return null;
+        }
+
+        $now = ($referenceDate ?? Carbon::now('Asia/Kolkata'))->copy()->setTimezone('Asia/Kolkata');
+
+        $currentFyStart = $now->month >= 4 ? $now->year : $now->year - 1;
+
+        return match ($key) {
+            'today' => [
+                'from' => $now->format('Y-m-d'),
+                'to' => $now->format('Y-m-d'),
+                'fy_label' => 'Today ('.$now->format('d M Y').')',
+            ],
+            'yesterday' => [
+                'from' => $now->copy()->subDay()->format('Y-m-d'),
+                'to' => $now->copy()->subDay()->format('Y-m-d'),
+                'fy_label' => 'Yesterday ('.$now->copy()->subDay()->format('d M Y').')',
+            ],
+            'this_week' => [
+                'from' => $now->copy()->startOfWeek()->format('Y-m-d'),
+                'to' => $now->format('Y-m-d'),
+                'fy_label' => 'This Week',
+            ],
+            'this_month' => [
+                'from' => $now->copy()->startOfMonth()->format('Y-m-d'),
+                'to' => $now->copy()->endOfMonth()->format('Y-m-d'),
+                'fy_label' => $now->format('F Y'),
+            ],
+            'this_quarter' => [
+                'from' => $now->copy()->firstOfQuarter()->format('Y-m-d'),
+                'to' => $now->copy()->lastOfQuarter()->format('Y-m-d'),
+                'fy_label' => 'Q'.$now->quarter.' '.$now->year,
+            ],
+            'current_fy' => $this->resolveIndianFyRange(sprintf('%04d-%s', $currentFyStart, substr((string) ($currentFyStart + 1), -2)), null, null, $now),
+            'last_fy' => $this->resolveIndianFyRange(sprintf('%04d-%s', $currentFyStart - 1, substr((string) $currentFyStart, -2)), null, null, $now),
+            default => null,
+        };
+    }
+
+    /**
+     * Build a chronological ledger statement with running Dr/Cr balances on every row.
+     *
+     * @return array<string, mixed>
+     */
+    public function buildLedgerStatementData(
+        TallyCompany $company,
+        TallyLedger $ledger,
+        string $from,
+        string $to,
+        string $mode = 'summary',
+    ): array {
+        $resolvedMode = $mode === 'detailed' ? 'detailed' : 'summary';
+
+        $baseOpeningPaise = PaiseFormatter::fromDecimal((string) ($ledger->opening_balance ?? '0'));
+
+        $priorQuery = DB::table('tally_voucher_ledger_entries as tvle')
+            ->join('tally_vouchers as tv', 'tv.id', '=', 'tvle.tally_voucher_id')
+            ->where('tv.tally_company_id', $company->id)
+            ->where('tvle.ledger_guid', $ledger->tally_guid)
+            ->where('tv.is_cancelled', false)
+            ->where('tv.is_optional', false)
+            ->whereNull('tv.deleted_in_tally_at')
+            ->where('tv.voucher_date', '<', $from);
+
+        $booksFrom = $company->books_from?->format('Y-m-d');
+
+        if ($booksFrom !== null) {
+            $priorQuery->where('tv.voucher_date', '>=', $booksFrom);
+        }
+
+        $priorSum = $priorQuery->sum('tvle.signed_amount');
+
+        $priorPaise = PaiseFormatter::fromDecimal((string) ($priorSum ?: '0'));
+
+        $periodOpeningPaise = $baseOpeningPaise + $priorPaise;
+
+        $rows = DB::table('tally_voucher_ledger_entries as tvle')
+            ->join('tally_vouchers as tv', 'tv.id', '=', 'tvle.tally_voucher_id')
+            ->select([
+                'tv.id as voucher_id',
+                'tv.voucher_date',
+                'tv.voucher_type',
+                'tv.voucher_number',
+                'tv.narration',
+                'tvle.entry_index',
+                'tvle.signed_amount',
+            ])
+            ->where('tv.tally_company_id', $company->id)
+            ->where('tvle.ledger_guid', $ledger->tally_guid)
+            ->where('tv.is_cancelled', false)
+            ->where('tv.is_optional', false)
+            ->whereNull('tv.deleted_in_tally_at')
+            ->whereBetween('tv.voucher_date', [$from, $to])
+            ->orderBy('tv.voucher_date')
+            ->orderBy('tv.id')
+            ->orderBy('tvle.entry_index')
+            ->get();
+
+        $runningPaise = $periodOpeningPaise;
+
+        $totalDebitPaise = 0;
+
+        $totalCreditPaise = 0;
+
+        $entries = [];
+
+        foreach ($rows as $row) {
+            $paise = PaiseFormatter::fromDecimal((string) $row->signed_amount);
+
+            $runningPaise += $paise;
+
+            $debitPaise = $paise < 0 ? abs($paise) : 0;
+
+            $creditPaise = $paise > 0 ? $paise : 0;
+
+            $totalDebitPaise += $debitPaise;
+
+            $totalCreditPaise += $creditPaise;
+
+            $entries[] = [
+                'voucher_id' => (int) $row->voucher_id,
+                'voucher_date' => (string) $row->voucher_date,
+                'voucher_type' => (string) $row->voucher_type,
+                'voucher_number' => (string) ($row->voucher_number ?? ''),
+                'narration' => $resolvedMode === 'detailed'
+                    ? (string) ($row->narration ?? '')
+                    : (string) $row->voucher_type,
+                'signed_amount_paise' => $paise,
+                'debit_paise' => $debitPaise,
+                'credit_paise' => $creditPaise,
+                'debit' => $debitPaise > 0 ? PaiseFormatter::formatInr($debitPaise) : '',
+                'credit' => $creditPaise > 0 ? PaiseFormatter::formatInr($creditPaise) : '',
+                'running_balance_paise' => $runningPaise,
+                'running_balance' => SignPresenter::presentFromPaise($runningPaise),
+                'running_balance_polarity' => SignPresenter::polarity($runningPaise),
+            ];
+        }
+
+        return [
+            'mode' => $resolvedMode,
+            'period_from' => $from,
+            'period_to' => $to,
+            'opening_balance_paise' => $periodOpeningPaise,
+            'opening_balance_display' => SignPresenter::presentFromPaise($periodOpeningPaise),
+            'total_debit_paise' => $totalDebitPaise,
+            'total_debit_display' => PaiseFormatter::formatInr($totalDebitPaise),
+            'total_credit_paise' => $totalCreditPaise,
+            'total_credit_display' => PaiseFormatter::formatInr($totalCreditPaise),
+            'closing_balance_paise' => $runningPaise,
+            'closing_balance_display' => SignPresenter::presentFromPaise($runningPaise),
+            'ledger_closing_balance_display' => SignPresenter::presentFromDecimal((string) $ledger->closing_balance),
+            'entries' => $entries,
         ];
     }
 
@@ -279,12 +468,22 @@ class AnalyticsService
             ->limit(max(1, min(100, $limit)))
             ->get();
 
+        $stockIdsByGuid = DB::table('tally_stock_items')
+            ->where('tally_company_id', $companyId)
+            ->whereIn('tally_guid', $rows->pluck('stock_item_guid')->filter()->unique()->values()->all())
+            ->pluck('id', 'tally_guid');
+
         $result = [];
 
         foreach ($rows as $row) {
             $paise = PaiseFormatter::fromDecimal((string) $row->total_amount);
 
+            $itemId = $row->stock_item_guid !== null
+                ? ($stockIdsByGuid->get($row->stock_item_guid) !== null ? (int) $stockIdsByGuid->get($row->stock_item_guid) : null)
+                : null;
+
             $result[] = [
+                'stock_item_id' => $itemId,
                 'stock_item_guid' => $row->stock_item_guid,
                 'stock_item_name' => (string) $row->stock_item_name,
                 'total_qty' => number_format((float) $row->total_qty, 4, '.', ''),
@@ -330,6 +529,7 @@ class AnalyticsService
                 $join->on('ls.party_ledger_guid', '=', 'tl.tally_guid');
             })
             ->select([
+                'tl.id',
                 'tl.tally_guid',
                 'tl.name',
                 'tl.mobile',
@@ -356,6 +556,7 @@ class AnalyticsService
                 : null;
 
             $result[] = [
+                'ledger_id' => (int) $row->id,
                 'ledger_guid' => (string) $row->tally_guid,
                 'name' => (string) $row->name,
                 'mobile' => $row->mobile,
@@ -884,12 +1085,22 @@ class AnalyticsService
             ->limit(max(1, min(100, $limit)))
             ->get();
 
+        $ledgerIdsByGuid = DB::table('tally_ledgers')
+            ->where('tally_company_id', $companyId)
+            ->whereIn('tally_guid', $rows->pluck('party_ledger_guid')->filter()->unique()->values()->all())
+            ->pluck('id', 'tally_guid');
+
         $result = [];
 
         foreach ($rows as $row) {
             $paise = PaiseFormatter::fromDecimal((string) $row->sum_total);
 
+            $ledgerId = $row->party_ledger_guid !== null
+                ? ($ledgerIdsByGuid->get($row->party_ledger_guid) !== null ? (int) $ledgerIdsByGuid->get($row->party_ledger_guid) : null)
+                : null;
+
             $result[] = [
+                'ledger_id' => $ledgerId,
                 'party_ledger_guid' => $row->party_ledger_guid,
                 'party_name' => (string) $row->party_name,
                 'voucher_count' => (int) $row->voucher_count,

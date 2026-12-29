@@ -11,6 +11,9 @@ use OpenTally\BagistoTallySync\Models\TallyCompanyUserAccess;
 use OpenTally\BagistoTallySync\Repositories\TallyAdminPreferenceRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyUserAccessRepository;
+use OpenTally\BagistoTallySync\Repositories\TallyLedgerRepository;
+use OpenTally\BagistoTallySync\Repositories\TallyStockGroupRepository;
+use OpenTally\BagistoTallySync\Services\OutboxWriteService;
 use Webkul\User\Repositories\AdminRepository;
 
 class TeamAccessController extends TallyAdminController
@@ -82,6 +85,8 @@ class TeamAccessController extends TallyAdminController
         protected TallyCompanyUserAccessRepository $accessRepository,
         protected TallyAdminPreferenceRepository $preferenceRepository,
         protected AdminRepository $adminRepository,
+        protected TallyLedgerRepository $ledgerRepository,
+        protected TallyStockGroupRepository $stockGroupRepository,
     ) {}
 
     /**
@@ -114,9 +119,34 @@ class TeamAccessController extends TallyAdminController
             ->orderBy('name')
             ->get(['id', 'name', 'email', 'role_id', 'status']);
 
+        $ledgerGroups = $company
+            ? $this->ledgerRepository->getModel()->newQuery()
+                ->where('tally_company_id', $company->id)
+                ->whereNull('deleted_in_tally_at')
+                ->whereNotNull('parent_group')
+                ->distinct()
+                ->orderBy('parent_group')
+                ->pluck('parent_group')
+                ->values()
+                ->all()
+            : [];
+
+        $stockGroups = $company
+            ? $this->stockGroupRepository->getModel()->newQuery()
+                ->where('tally_company_id', $company->id)
+                ->whereNull('deleted_in_tally_at')
+                ->orderBy('name')
+                ->pluck('name')
+                ->values()
+                ->all()
+            : [];
+
         return view('tally_sync::admin.team-access.index', array_merge($chrome, [
             'assignments' => $assignments,
             'admins' => $admins,
+            'ledgerGroups' => $ledgerGroups,
+            'stockGroups' => $stockGroups,
+            'voucherTypes' => OutboxWriteService::VOUCHER_ENTITY_TYPES,
         ]));
     }
 

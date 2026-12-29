@@ -25,7 +25,7 @@
                 ] as $val => $labelKey)
                     <a
                         href="{{ route('admin.tally_sync.vouchers.index', array_filter(['status_filter' => $val, 'voucher_type_parent' => $voucherTypeFilter])) }}"
-                        class="inline-flex min-h-[38px] items-center rounded-full border px-3 text-xs font-semibold {{ $statusFilter === $val ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200' }}"
+                        class="inline-flex min-h-[44px] items-center rounded-full border px-3.5 text-xs font-semibold md:min-h-[38px] {{ $statusFilter === $val ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 hover:bg-gray-50 dark:border-gray-700 dark:bg-gray-900 dark:text-gray-200' }}"
                     >
                         @tallyLang($labelKey)
                     </a>
@@ -36,7 +36,7 @@
                 @if (bouncer()->hasPermission('tally_sync.vouchers.create'))
                     <a
                         href="{{ route('admin.tally_sync.vouchers.create') }}"
-                        class="primary-button min-h-[40px] text-xs!"
+                        class="primary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
                     >
                         + @tallyLang('tally_sync::app.vouchers.create-entry')
                     </a>
@@ -44,7 +44,7 @@
                 @if (bouncer()->hasPermission('tally_sync.quotations'))
                     <a
                         href="{{ route('admin.tally_sync.quotations.index') }}"
-                        class="secondary-button min-h-[40px] text-xs!"
+                        class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
                     >
                         @tallyLang('tally_sync::app.vouchers.quotations-tab')
                     </a>
@@ -52,7 +52,7 @@
                 @if (bouncer()->hasPermission('tally_sync.vouchers.approve'))
                     <a
                         href="{{ route('admin.tally_sync.approvals.index') }}"
-                        class="secondary-button min-h-[40px] text-xs!"
+                        class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
                     >
                         @tallyLang('tally_sync::app.vouchers.approvals-tab')
                     </a>
@@ -71,7 +71,7 @@
             <select
                 name="voucher_type_parent"
                 onchange="this.form.submit()"
-                class="min-h-[40px] rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100"
+                class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base font-semibold sm:w-auto dark:border-gray-700 dark:bg-gray-900 dark:text-gray-100 md:min-h-[38px] md:text-xs"
             >
                 <option value="">@tallyLang('tally_sync::app.common.all') @tallyLang('tally_sync::app.vouchers.col-type')</option>
                 @foreach ($voucherTypes as $type)

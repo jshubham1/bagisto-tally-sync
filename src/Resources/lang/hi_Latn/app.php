@@ -98,6 +98,12 @@ return [
         'yes' => 'Haan',
         'no' => 'Nahi',
         'back' => 'Wapas',
+        'restricted' => 'Restricted',
+        'open-whatsapp' => 'WhatsApp Kholo (wa.me)',
+        'public-pdf-link' => 'Public PDF Link',
+        'add-item' => '+ Naya Item Jodo',
+        'remove' => 'Hatao',
+        'toggle-status' => 'ON/OFF Badlo',
     ],
 
     'dashboard' => [
@@ -191,6 +197,16 @@ return [
         'create-stock-item' => 'Naya Stock Item Banao',
         'debit-leg' => 'Debit Entries (Dr)',
         'credit-leg' => 'Credit Entries (Cr)',
+        'inventory-lines' => 'Inventory Item Lines',
+        'bill-allocations' => 'Bill Allocations (Agst Ref / Advance)',
+        'bank-allocations' => 'Bank / Cheque / UTR Details',
+        'cn-dn-details' => 'Credit / Debit Note GST Details',
+        'inward-production' => 'Inward (Aaya)',
+        'outward-consumption' => 'Outward (Gaya)',
+        'download-quotation-pdf' => 'Quotation PDF',
+        'share-whatsapp' => 'WhatsApp Share',
+        'cancel-quotation' => 'Quotation Cancel',
+        'edit-quotation' => 'Quotation Edit Karo',
         'types' => [
             'sales' => 'Sales Bill (Invoice)',
             'quotation' => 'Quotation / Estimate',
@@ -293,6 +309,8 @@ return [
         'unmapped-success' => 'SKU link hata diya gaya.',
         'sync-completed' => 'Opt-in catalog sync pura hua (:count products update hue).',
         'price-override-saved' => 'Super-Admin price sync override update ho gaya.',
+        'create-po' => 'Purchase Order Banao',
+        'dry-run-no-changes' => 'Is dry-run mein kisi catalog field mein badlav zaroori nahi hai.',
     ],
 
     'parties' => [
@@ -324,6 +342,10 @@ return [
         'quick-called' => 'Call kiya — phone nahi uthaya',
         'quick-sent-ledger' => 'Confirmation ke liye statement bheja',
         'quick-dispute' => 'Rate / quantity check pending hai',
+        'ageing-breakdown' => 'Bakaya Ageing Breakdown',
+        'running-statement' => 'Ledger Statement (Running Dr/Cr Balance)',
+        'running-balance' => 'Running Balance',
+        'open-html-statement' => 'Statement HTML Dekho',
     ],
 
     'ageing' => [
@@ -337,6 +359,10 @@ return [
         'rule-deleted' => 'Auto-reminder rule hata diya gaya.',
         'rules-title' => 'Cloud Auto-Reminder Rules',
         'logs-title' => 'Haal ke Reminders aur Shares',
+        'instant-reminder' => 'Turant Payment Reminder Bhejo',
+        'cadence-daily' => 'Rozana (Daily)',
+        'edit-rule' => 'Rule Edit Karo',
+        'whatsapp-ready' => 'WhatsApp Message Taiyar Hai — Bhejne ke liye Tap Karo',
     ],
 
     'backups' => [
@@ -361,6 +387,9 @@ return [
         'col-size' => 'Encrypted Size',
         'col-folder' => 'Company Folder',
         'col-created' => 'Liya Gaya Samay',
+        'schedule-title' => 'Automatic Cloud Backup Schedule',
+        'schedule-cadence' => 'Backup Schedule',
+        'schedule-time' => 'Backup Samay (IST)',
     ],
 
     'setup' => [

@@ -18,13 +18,13 @@
             <div class="flex flex-wrap items-center gap-2">
                 <a
                     href="{{ route('admin.tally_sync.reports.export', ['reportType' => 'monthly_business_report', 'format' => 'pdf', 'from' => $period['from'], 'to' => $period['to']]) }}"
-                    class="secondary-button min-h-[38px] text-xs!"
+                    class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
                 >
                     @tallyLang('tally_sync::app.reports.monthly-business')
                 </a>
                 <form method="POST" action="{{ route('admin.tally_sync.reports.refresh') }}">
                     @csrf
-                    <button type="submit" class="primary-button min-h-[38px] text-xs!">
+                    <button type="submit" class="primary-button min-h-[44px] text-xs! md:min-h-[38px]">
                         @tallyLang('tally_sync::app.reports.refresh-now')
                     </button>
                 </form>
@@ -97,7 +97,7 @@
                                 @endphp
                                 <a
                                     href="{{ route('admin.tally_sync.reports.show', ['reportType' => $item['slug'], 'from' => $period['from'], 'to' => $period['to']]) }}"
-                                    class="flex flex-col justify-between rounded-xl border border-gray-200 p-3.5 transition-colors hover:border-blue-400 hover:bg-blue-50/40 dark:border-gray-800 dark:hover:border-blue-700 dark:hover:bg-gray-800/70"
+                                    class="flex min-h-[68px] flex-col justify-between rounded-xl border border-gray-200 p-3.5 transition-colors hover:border-blue-400 hover:bg-blue-50/40 dark:border-gray-800 dark:hover:border-blue-700 dark:hover:bg-gray-800/70"
                                 >
                                     <div class="text-xs font-bold text-gray-900 dark:text-white">
                                         @tallyLang($item['label'])

@@ -15,6 +15,7 @@ use OpenTally\BagistoTallySync\Console\Commands\DispatchRemindersCommand;
 use OpenTally\BagistoTallySync\Console\Commands\GenerateMonthlyReportCommand;
 use OpenTally\BagistoTallySync\Console\Commands\PruneBackupsCommand;
 use OpenTally\BagistoTallySync\Console\Commands\PruneSyncLogsCommand;
+use OpenTally\BagistoTallySync\Console\Commands\ScheduleBackupsCommand;
 use OpenTally\BagistoTallySync\Console\Commands\SeedDemoCompanyCommand;
 use OpenTally\BagistoTallySync\Console\Commands\SendDailyDigestCommand;
 use OpenTally\BagistoTallySync\Console\Commands\VerifyBackupsCommand;
@@ -188,6 +189,7 @@ class TallySyncServiceProvider extends ServiceProvider
             GenerateMonthlyReportCommand::class,
             PruneSyncLogsCommand::class,
             PruneBackupsCommand::class,
+            ScheduleBackupsCommand::class,
             SeedDemoCompanyCommand::class,
             VerifyBackupsCommand::class,
         ]);
@@ -230,6 +232,10 @@ class TallySyncServiceProvider extends ServiceProvider
             $schedule->command('tally-sync:verify-backups')
                 ->weeklyOn(0, '04:30')
                 ->timezone('Asia/Kolkata')
+                ->withoutOverlapping();
+
+            $schedule->command('tally-sync:schedule-backups')
+                ->hourly()
                 ->withoutOverlapping();
         });
     }

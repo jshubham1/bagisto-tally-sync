@@ -8,10 +8,12 @@
         'pageSubtitle' => ($voucher->party_name ?: '—').' · '.$voucher->voucher_date?->format('d M Y'),
     ])
 
+    @include('tally_sync::admin.partials.whatsapp-banner')
+
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <a
             href="{{ route('admin.tally_sync.vouchers.index') }}"
-            class="secondary-button min-h-[40px] text-xs!"
+            class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
         >
             &larr; @tallyLang('tally_sync::app.common.back')
         </a>
@@ -21,7 +23,7 @@
                 <a
                     href="{{ route('admin.tally_sync.vouchers.pdf', ['id' => $voucher->id, 'template' => $tpl, 'locale' => $uiLocale]) }}"
                     target="_blank"
-                    class="secondary-button min-h-[38px] text-xs!"
+                    class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
                 >
                     {{ $tplLabel }}
                 </a>
@@ -30,20 +32,20 @@
             <a
                 href="{{ route('admin.tally_sync.vouchers.thermal', ['id' => $voucher->id, 'width' => 80, 'locale' => $uiLocale]) }}"
                 target="_blank"
-                class="secondary-button min-h-[38px] text-xs!"
+                class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
             >
                 80mm Slip
             </a>
             <a
                 href="{{ route('admin.tally_sync.vouchers.thermal', ['id' => $voucher->id, 'width' => 58, 'locale' => $uiLocale]) }}"
                 target="_blank"
-                class="secondary-button min-h-[38px] text-xs!"
+                class="secondary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
             >
                 58mm Slip
             </a>
             <a
                 href="{{ route('admin.tally_sync.vouchers.eway_json', $voucher->id) }}"
-                class="primary-button min-h-[38px] text-xs!"
+                class="primary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
             >
                 @tallyLang('tally_sync::app.vouchers.export-eway')
             </a>
@@ -51,28 +53,32 @@
     </div>
 
     <div class="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
-        <div class="box-shadow rounded-xl bg-white p-4 dark:bg-gray-900 lg:col-span-2">
-            <div class="mb-4 grid grid-cols-2 gap-3 text-xs sm:grid-cols-4">
-                <div>
+        <div class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900 lg:col-span-2">
+            <div class="mb-4 grid grid-cols-1 gap-3 text-xs sm:grid-cols-2 lg:grid-cols-4">
+                <div class="min-w-0">
                     <div class="text-gray-500">@tallyLang('tally_sync::app.vouchers.col-party')</div>
-                    <div class="font-bold text-gray-900 dark:text-white">{{ $voucher->party_name ?: '—' }}</div>
+                    <div class="truncate font-bold text-gray-900 dark:text-white">{{ $voucher->party_name ?: '—' }}</div>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <div class="text-gray-500">@tallyLang('tally_sync::app.vouchers.col-gstin')</div>
                     <div class="font-mono font-semibold">{{ $voucher->party_gstin ?: 'URP' }}</div>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <div class="text-gray-500">Taxable / Tax</div>
                     <div class="font-mono font-semibold">
-                        {{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $voucher->taxable_amount) }}
-                        /
-                        {{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $voucher->tax_amount) }}
+                        @if (! empty($purchaseCostRedacted))
+                            @tallyLang('tally_sync::app.common.restricted')
+                        @else
+                            {{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $voucher->taxable_amount) }}
+                            /
+                            {{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $voucher->tax_amount) }}
+                        @endif
                     </div>
                 </div>
-                <div>
+                <div class="min-w-0">
                     <div class="text-gray-500">@tallyLang('tally_sync::app.vouchers.col-amount')</div>
                     <div class="font-mono text-base font-extrabold text-blue-700 dark:text-blue-400">
-                        {{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $voucher->total_amount) }}
+                        {{ ! empty($purchaseCostRedacted) ? tally_t('tally_sync::app.common.restricted') : \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $voucher->total_amount) }}
                     </div>
                 </div>
             </div>
@@ -96,10 +102,12 @@
                                 <tr>
                                     <td class="py-2 pr-3 font-medium">{{ $line->stock_item_name }}</td>
                                     <td class="py-2 pr-3 font-mono">{{ $line->hsn_code ?: '—' }}</td>
-                                    <td class="py-2 pr-3 text-right font-mono">{{ rtrim(rtrim((string) $line->billed_qty, '0'), '.') }} {{ $line->unit }}</td>
-                                    <td class="py-2 pr-3 text-right font-mono">{{ $line->rate }}</td>
+                                    <td class="py-2 pr-3 text-right font-mono">{{ rtrim(rtrim((string) $line->billed_qty, '0'), '.') ?: '0' }} {{ $line->unit }}</td>
+                                    <td class="py-2 pr-3 text-right font-mono">{{ $line->rate === null ? tally_t('tally_sync::app.common.restricted') : $line->rate }}</td>
                                     <td class="py-2 pr-3 text-right font-mono">{{ $line->gst_rate }}%</td>
-                                    <td class="py-2 text-right font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $line->amount) }}</td>
+                                    <td class="py-2 text-right font-mono font-bold">
+                                        {{ $line->amount === null ? tally_t('tally_sync::app.common.restricted') : \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInrDecimal((string) $line->amount) }}
+                                    </td>
                                 </tr>
                             @endforeach
                         </tbody>
@@ -121,7 +129,7 @@
                             <tr>
                                 <td class="py-2 pr-3 font-medium">{{ $entry->ledger_name }}</td>
                                 <td class="py-2 text-right font-mono font-bold">
-                                    {{ \OpenTally\BagistoTallySync\Support\SignPresenter::presentFromDecimal((string) $entry->signed_amount) }}
+                                    {{ $entry->signed_amount === null ? tally_t('tally_sync::app.common.restricted') : \OpenTally\BagistoTallySync\Support\SignPresenter::presentFromDecimal((string) $entry->signed_amount) }}
                                 </td>
                             </tr>
                         @endforeach
@@ -136,7 +144,7 @@
             @endif
         </div>
 
-        <div class="flex flex-col gap-4">
+        <div class="flex min-w-0 flex-col gap-4">
             <div class="box-shadow rounded-xl bg-white p-4 dark:bg-gray-900">
                 <h3 class="mb-3 text-sm font-bold text-gray-900 dark:text-white">
                     @tallyLang('tally_sync::app.vouchers.share-invoice')
@@ -149,7 +157,7 @@
                     @csrf
                     <select
                         name="channel"
-                        class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     >
                         <option value="whatsapp_wa_me">WhatsApp (wa.me)</option>
                         <option value="whatsapp_cloud">WhatsApp Cloud API</option>
@@ -160,20 +168,36 @@
                         name="recipient"
                         value="{{ $partyLedger?->mobile ?? $partyLedger?->email ?? '' }}"
                         placeholder="Phone or Email"
-                        class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     />
                     <select
                         name="locale"
-                        class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     >
                         <option value="en" @selected($uiLocale === 'en')>EN</option>
                         <option value="hi_Latn" @selected($uiLocale === 'hi_Latn')>Hinglish</option>
                         <option value="hi_IN" @selected($uiLocale === 'hi_IN')>हिन्दी</option>
                     </select>
-                    <button type="submit" class="primary-button min-h-[40px] w-full text-xs!">
+                    <button
+                        type="submit"
+                        class="inline-flex min-h-[44px] w-full cursor-pointer items-center justify-center rounded-lg bg-emerald-600 px-4 text-xs font-bold text-white hover:bg-emerald-700 md:min-h-[40px]"
+                    >
                         @tallyLang('tally_sync::app.vouchers.share-invoice')
                     </button>
                 </form>
+
+                @if (! empty($publicPdfUrl))
+                    <div class="mt-3 border-t border-gray-100 pt-3 dark:border-gray-800">
+                        <a
+                            href="{{ $publicPdfUrl }}"
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            class="secondary-button inline-flex min-h-[44px] w-full items-center justify-center text-xs! md:min-h-[38px]"
+                        >
+                            @tallyLang('tally_sync::app.common.public-pdf-link') (72h)
+                        </a>
+                    </div>
+                @endif
             </div>
 
             @if (! $voucher->is_cancelled && bouncer()->hasPermission('tally_sync.vouchers.cancel'))
@@ -187,18 +211,18 @@
                     <form
                         method="POST"
                         action="{{ route('admin.tally_sync.vouchers.cancel', $voucher->id) }}"
-                        class="space-y-2"
+                        class="space-y-2.5"
                     >
                         @csrf
                         <input
                             type="text"
                             name="reason"
                             placeholder="Cancellation reason"
-                            class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                            class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                         />
                         <button
                             type="submit"
-                            class="min-h-[40px] w-full cursor-pointer rounded-lg bg-rose-600 px-3 text-xs font-bold text-white hover:bg-rose-700"
+                            class="min-h-[44px] w-full cursor-pointer rounded-lg bg-red-600 px-3 text-xs font-bold text-white hover:bg-red-700 md:min-h-[40px]"
                         >
                             @tallyLang('tally_sync::app.vouchers.cancel-safe')
                         </button>
@@ -214,7 +238,7 @@
                             <input type="hidden" name="reason" value="Super Admin external voucher reversal" />
                             <button
                                 type="submit"
-                                class="min-h-[38px] w-full cursor-pointer rounded-lg border border-rose-400 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100"
+                                class="min-h-[44px] w-full cursor-pointer rounded-lg border border-rose-400 bg-rose-50 px-3 text-xs font-bold text-rose-800 hover:bg-rose-100 md:min-h-[38px]"
                             >
                                 @tallyLang('tally_sync::app.vouchers.cancel-external')
                             </button>

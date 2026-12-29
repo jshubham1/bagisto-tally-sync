@@ -7,6 +7,7 @@ use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use OpenTally\BagistoTallySync\Events\TallyBackupVerified;
@@ -541,9 +542,9 @@ class BackupService
     }
 
     /**
-     * Create an expiring CA download link and record an audit entry in tally_communication_logs.
+     * Create an expiring CA download link, send real email delivery, and record honest log status.
      *
-     * @return array{backup_uuid: string, download_url: string, expires_at: string, is_encrypted: bool, key_fingerprint: string, log_id: int}
+     * @return array{backup_uuid: string, download_url: string, expires_at: string, is_encrypted: bool, key_fingerprint: string, log_id: int, status: string, email_sent: bool}
      */
     public function createCaShareLink(
         TallyBackupSnapshot $snapshot,
@@ -564,6 +565,46 @@ class BackupService
 
         $descriptor = $this->buildSignedDownloadDescriptor($snapshot, $clampedHours * 60);
 
+        $cleanEmail = trim($recipientEmail);
+
+        $companyName = $snapshot->company?->name ?? 'Tally Company';
+
+        $status = 'failed';
+
+        $errorCode = 'missing_email';
+
+        if (
+            $cleanEmail !== ''
+            && filter_var($cleanEmail, FILTER_VALIDATE_EMAIL) !== false
+        ) {
+            $body = implode("\n", [
+                "Encrypted Tally Backup Share — {$companyName}",
+                '',
+                "Backup UUID: {$snapshot->backup_uuid}",
+                "Company Folder: {$snapshot->company_folder_number}",
+                "Snapshot Method: {$snapshot->snapshot_method}",
+                "Encryption Key Fingerprint: {$snapshot->key_fingerprint}",
+                "Link Expires At: {$descriptor['expires_at']}",
+                '',
+                "Download URL: {$descriptor['download_url']}",
+                '',
+                'Security Notice: This .otbak archive is AES-256-GCM encrypted. You will need the company Emergency Recovery Key to decrypt and restore it safely.',
+            ]);
+
+            try {
+                Mail::to($cleanEmail)->send(new TallyNotificationMail(
+                    "Encrypted Tally Backup Share — {$companyName} ({$snapshot->company_folder_number})",
+                    $body
+                ));
+
+                $status = 'sent';
+                $errorCode = null;
+            } catch (Throwable) {
+                $status = 'failed';
+                $errorCode = 'mail_delivery_failed';
+            }
+        }
+
         $log = $this->communicationLogRepository->create([
             'tally_company_id' => (int) $snapshot->tally_company_id,
             'dedupe_key' => null,
@@ -571,11 +612,12 @@ class BackupService
             'message_type' => 'backup_ca_share',
             'reference_type' => 'tally_backup_snapshot',
             'reference_id' => (int) $snapshot->id,
-            'recipient_masked' => $this->maskEmail($recipientEmail),
+            'recipient_masked' => $this->maskEmail($cleanEmail),
             'locale' => $locale,
-            'status' => 'sent',
+            'status' => $status,
+            'error_code' => $errorCode,
             'sent_by_admin_id' => $adminId,
-            'sent_at' => now(),
+            'sent_at' => $status === 'sent' ? now() : null,
         ]);
 
         return [
@@ -585,6 +627,8 @@ class BackupService
             'is_encrypted' => true,
             'key_fingerprint' => $snapshot->key_fingerprint,
             'log_id' => (int) $log->id,
+            'status' => $status,
+            'email_sent' => $status === 'sent',
         ];
     }
 

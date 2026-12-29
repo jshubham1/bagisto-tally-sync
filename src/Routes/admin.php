@@ -113,9 +113,21 @@ Route::get('/quotations', [QuotationController::class, 'index'])
 Route::post('/quotations', [QuotationController::class, 'store'])
     ->name('admin.tally_sync.quotations.store');
 
+Route::get('/quotations/{id}', [QuotationController::class, 'show'])
+    ->whereNumber('id')
+    ->name('admin.tally_sync.quotations.view');
+
 Route::put('/quotations/{id}', [QuotationController::class, 'update'])
     ->whereNumber('id')
     ->name('admin.tally_sync.quotations.update');
+
+Route::get('/quotations/{id}/pdf', [QuotationController::class, 'pdf'])
+    ->whereNumber('id')
+    ->name('admin.tally_sync.quotations.pdf');
+
+Route::post('/quotations/{id}/share', [QuotationController::class, 'share'])
+    ->whereNumber('id')
+    ->name('admin.tally_sync.quotations.share');
 
 Route::post('/quotations/{id}/convert', [QuotationController::class, 'convert'])
     ->whereNumber('id')
@@ -206,9 +218,13 @@ Route::post('/reminders/send', [ReminderController::class, 'send'])
 Route::post('/reminders/rules', [ReminderController::class, 'storeRule'])
     ->name('admin.tally_sync.reminders.rules.store');
 
-Route::put('/reminders/rules/{ruleId}', [ReminderController::class, 'updateRule'])
+Route::put('/reminders/rules/{ruleId}', [ReminderController::class, 'update'])
     ->whereNumber('ruleId')
     ->name('admin.tally_sync.reminders.rules.update');
+
+Route::match(['post', 'patch'], '/reminders/rules/{ruleId}/toggle', [ReminderController::class, 'toggle'])
+    ->whereNumber('ruleId')
+    ->name('admin.tally_sync.reminders.rules.toggle');
 
 Route::delete('/reminders/rules/{ruleId}', [ReminderController::class, 'destroyRule'])
     ->whereNumber('ruleId')
@@ -222,6 +238,9 @@ Route::get('/backups/recovery-card', [BackupController::class, 'recoveryCard'])
 
 Route::post('/backups/trigger', [BackupController::class, 'trigger'])
     ->name('admin.tally_sync.backups.trigger');
+
+Route::post('/backups/policy', [BackupController::class, 'updatePolicy'])
+    ->name('admin.tally_sync.backups.policy');
 
 Route::get('/backups/{uuid}/download', [BackupController::class, 'download'])
     ->name('admin.tally_sync.backups.download');

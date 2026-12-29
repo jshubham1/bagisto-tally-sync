@@ -6,20 +6,20 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
-use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\View as ViewFacade;
 use Illuminate\View\View;
 use OpenTally\BagistoTallySync\DataGrids\LedgerDataGrid;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Http\Requests\StorePartyNoteRequest;
 use OpenTally\BagistoTallySync\Models\TallyLedger;
 use OpenTally\BagistoTallySync\Repositories\TallyAdminPreferenceRepository;
+use OpenTally\BagistoTallySync\Repositories\TallyCommunicationLogRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyUserAccessRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyLedgerRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyPartyNoteRepository;
 use OpenTally\BagistoTallySync\Services\AnalyticsService;
 use OpenTally\BagistoTallySync\Services\PdfRendererService;
-use OpenTally\BagistoTallySync\Support\PaiseFormatter;
-use OpenTally\BagistoTallySync\Support\SignPresenter;
 use OpenTally\BagistoTallySync\Support\TallyLocale;
 
 class PartyController extends TallyAdminController
@@ -33,6 +33,7 @@ class PartyController extends TallyAdminController
         protected TallyAdminPreferenceRepository $preferenceRepository,
         protected TallyLedgerRepository $ledgerRepository,
         protected TallyPartyNoteRepository $partyNoteRepository,
+        protected TallyCommunicationLogRepository $communicationLogRepository,
         protected AnalyticsService $analyticsService,
         protected PdfRendererService $pdfRendererService,
     ) {}
@@ -64,7 +65,7 @@ class PartyController extends TallyAdminController
     }
 
     /**
-     * Display a Per-Party 360-degree profile with sales trend chart, ageing, vouchers, and follow-up notes.
+     * Display a Per-Party 360-degree profile with sales trend, ageing, running statement, and notes.
      */
     public function show(Request $request, int $ledgerId): View|JsonResponse
     {
@@ -75,12 +76,14 @@ class PartyController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $ledger = $this->findCompanyLedger($company?->id ?? 0, $ledgerId);
+        $ledger = $this->findAuthorizedLedger($request, $company?->id ?? 0, $ledgerId);
 
         $period = $this->analyticsService->resolveIndianFyRange(
             $request->input('fy'),
             $request->input('from'),
-            $request->input('to')
+            $request->input('to'),
+            null,
+            $request->input('period_mode')
         );
 
         $profile = $this->analyticsService->partyProfile360(
@@ -90,10 +93,40 @@ class PartyController extends TallyAdminController
             $period['to']
         );
 
+        $statement = $this->analyticsService->buildLedgerStatementData(
+            $company,
+            $ledger,
+            $period['from'],
+            $period['to'],
+            $request->input('mode') === 'detailed' ? 'detailed' : 'summary'
+        );
+
+        $communicationLogs = $this->communicationLogRepository->getModel()
+            ->newQuery()
+            ->where('tally_company_id', $company->id)
+            ->where('ledger_guid', $ledger->tally_guid)
+            ->orderByDesc('id')
+            ->limit(30)
+            ->get();
+
+        $publicStatementUrl = $this->pdfRendererService->signedPublicPdfUrl(
+            'statement',
+            (int) $ledger->id,
+            (int) $company->id,
+            [
+                'from' => $period['from'],
+                'to' => $period['to'],
+                'locale' => TallyLocale::code(),
+            ]
+        );
+
         if ($request->expectsJson()) {
             return response()->json([
                 'period' => $period,
                 'profile' => $profile,
+                'statement' => $statement,
+                'communication_logs' => $communicationLogs,
+                'public_statement_url' => $publicStatementUrl,
             ]);
         }
 
@@ -105,6 +138,9 @@ class PartyController extends TallyAdminController
             'ledger' => $ledger,
             'period' => $period,
             'profile' => $profile,
+            'statement' => $statement,
+            'communicationLogs' => $communicationLogs,
+            'publicStatementUrl' => $publicStatementUrl,
             'quickReplies' => [
                 tally_t('tally_sync::app.parties.quick-promised'),
                 tally_t('tally_sync::app.parties.quick-called'),
@@ -115,9 +151,9 @@ class PartyController extends TallyAdminController
     }
 
     /**
-     * Download a Summary or Detailed Party Ledger Statement PDF in en, hi_Latn, or hi_IN.
+     * Download or return a Summary/Detailed Party Ledger Statement with running Dr/Cr balances.
      */
-    public function statement(Request $request, int $ledgerId): Response
+    public function statement(Request $request, int $ledgerId): Response|JsonResponse
     {
         $company = $this->resolveAuthorizedCompany(
             $request,
@@ -126,60 +162,51 @@ class PartyController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $ledger = $this->findCompanyLedger($company?->id ?? 0, $ledgerId);
+        $ledger = $this->findAuthorizedLedger($request, $company?->id ?? 0, $ledgerId);
 
         $period = $this->analyticsService->resolveIndianFyRange(
             $request->input('fy'),
             $request->input('from'),
-            $request->input('to')
+            $request->input('to'),
+            null,
+            $request->input('period_mode')
         );
 
         $mode = $request->input('mode') === 'detailed' ? 'detailed' : 'summary';
 
         $locale = TallyLocale::normalize((string) $request->input('locale', TallyLocale::code()));
 
-        $rows = DB::table('tally_voucher_ledger_entries as tvle')
-            ->join('tally_vouchers as tv', 'tv.id', '=', 'tvle.tally_voucher_id')
-            ->select([
-                'tv.voucher_date',
-                'tv.voucher_type',
-                'tv.voucher_number',
-                'tv.narration',
-                'tvle.signed_amount',
-            ])
-            ->where('tv.tally_company_id', $company->id)
-            ->where('tvle.ledger_guid', $ledger->tally_guid)
-            ->where('tv.is_cancelled', false)
-            ->where('tv.is_optional', false)
-            ->whereNull('tv.deleted_in_tally_at')
-            ->whereBetween('tv.voucher_date', [$period['from'], $period['to']])
-            ->orderBy('tv.voucher_date')
-            ->orderBy('tv.id')
-            ->get();
+        $statementData = $this->analyticsService->buildLedgerStatementData(
+            $company,
+            $ledger,
+            $period['from'],
+            $period['to'],
+            $mode
+        );
 
-        $entries = [];
+        $format = strtolower(trim((string) $request->input('format', 'pdf')));
 
-        foreach ($rows as $row) {
-            $paise = PaiseFormatter::fromDecimal((string) $row->signed_amount);
-
-            $entries[] = [
-                'voucher_date' => (string) $row->voucher_date,
-                'voucher_type' => (string) $row->voucher_type,
-                'voucher_number' => (string) ($row->voucher_number ?? ''),
-                'narration' => $mode === 'detailed' ? (string) ($row->narration ?? '') : (string) $row->voucher_type,
-                'debit' => $paise < 0 ? PaiseFormatter::formatInr(abs($paise)) : '',
-                'credit' => $paise > 0 ? PaiseFormatter::formatInr($paise) : '',
-            ];
+        if (
+            $request->expectsJson()
+            || $format === 'json'
+        ) {
+            return response()->json([
+                'ledger' => $ledger,
+                'period' => $period,
+                'statement' => $statementData,
+            ]);
         }
 
-        $statementData = [
-            'mode' => $mode,
-            'period_from' => $period['from'],
-            'period_to' => $period['to'],
-            'opening_balance_display' => SignPresenter::presentFromDecimal((string) $ledger->opening_balance),
-            'closing_balance_display' => SignPresenter::presentFromDecimal((string) $ledger->closing_balance),
-            'entries' => $entries,
-        ];
+        if ($format === 'html') {
+            $html = ViewFacade::make('tally_sync::pdf.ledger-statement', [
+                'company' => $company,
+                'ledger' => $ledger,
+                'statement' => $statementData,
+                'locale' => $locale,
+            ])->render();
+
+            return response($html, 200, ['Content-Type' => 'text/html; charset=UTF-8']);
+        }
 
         $pdfBytes = $this->pdfRendererService->renderLedgerStatementPdf($company, $ledger, $statementData, $locale);
 
@@ -203,7 +230,7 @@ class PartyController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $ledger = $this->findCompanyLedger($company?->id ?? 0, $ledgerId);
+        $ledger = $this->findAuthorizedLedger($request, $company?->id ?? 0, $ledgerId);
 
         $validated = $request->validated();
 
@@ -240,7 +267,7 @@ class PartyController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $ledger = $this->findCompanyLedger($company?->id ?? 0, $ledgerId);
+        $ledger = $this->findAuthorizedLedger($request, $company?->id ?? 0, $ledgerId);
 
         $updated = $this->ledgerRepository->update([
             'is_favourite' => ! (bool) $ledger->is_favourite,
@@ -260,9 +287,9 @@ class PartyController extends TallyAdminController
     }
 
     /**
-     * Find a party ledger scoped strictly to the active company or abort 404.
+     * Find a company ledger and enforce allowed_ledger_groups_json RBAC scoping.
      */
-    protected function findCompanyLedger(int $companyId, int $ledgerId): TallyLedger
+    protected function findAuthorizedLedger(Request $request, int $companyId, int $ledgerId): TallyLedger
     {
         $ledger = $this->ledgerRepository->getModel()
             ->newQuery()
@@ -272,6 +299,14 @@ class PartyController extends TallyAdminController
 
         if (! $ledger instanceof TallyLedger) {
             abort(404, 'Tally party ledger not found.');
+        }
+
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        $allowedGroups = CheckCompanyPermission::allowedLedgerGroups($access);
+
+        if (! CheckCompanyPermission::matchesAllowedGroup($allowedGroups, [$ledger->parent_group, $ledger->primary_group])) {
+            abort(403, 'You do not have access to this ledger group.');
         }
 
         return $ledger;

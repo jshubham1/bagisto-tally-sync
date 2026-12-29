@@ -4,6 +4,7 @@ namespace OpenTally\BagistoTallySync\DataGrids;
 
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Support\PaiseFormatter;
 
 class VoucherDataGrid extends BaseTallyDataGrid
@@ -16,15 +17,25 @@ class VoucherDataGrid extends BaseTallyDataGrid
     protected $sortColumn = 'tally_vouchers.voucher_date';
 
     /**
-     * Prepare the multi-DB query builder for synced Tally vouchers with smart status filters.
+     * Prepare the multi-DB query builder for synced Tally vouchers with smart status and RBAC filters.
      */
     public function prepareQueryBuilder(): Builder
     {
         $companyId = $this->resolveCompanyId();
 
+        $access = $this->resolveCompanyAccess();
+
+        $canViewPurchaseCost = CheckCompanyPermission::canViewPurchaseCost($access);
+
+        $allowedReadTypes = CheckCompanyPermission::allowedVoucherTypesForAction($access, 'read');
+
         $tablePrefix = DB::getTablePrefix();
 
         $today = now('Asia/Kolkata')->format('Y-m-d');
+
+        $amountSelect = $canViewPurchaseCost
+            ? 'tally_vouchers.total_amount'
+            : DB::raw("CASE WHEN {$tablePrefix}tally_vouchers.voucher_type_parent IN ('purchase','purchase_order','receipt_note','debit_note') THEN NULL ELSE {$tablePrefix}tally_vouchers.total_amount END AS total_amount");
 
         $queryBuilder = DB::table('tally_vouchers')
             ->select([
@@ -35,7 +46,7 @@ class VoucherDataGrid extends BaseTallyDataGrid
                 'tally_vouchers.voucher_type_parent',
                 'tally_vouchers.party_name',
                 'tally_vouchers.party_gstin',
-                'tally_vouchers.total_amount',
+                $amountSelect,
                 'tally_vouchers.is_optional',
                 'tally_vouchers.is_cancelled',
                 'tally_vouchers.shared_at',
@@ -49,6 +60,14 @@ class VoucherDataGrid extends BaseTallyDataGrid
             ->where('tally_vouchers.tally_company_id', $companyId)
             ->whereNull('tally_vouchers.deleted_in_tally_at');
 
+        if ($allowedReadTypes !== null) {
+            if ($allowedReadTypes === []) {
+                $queryBuilder->whereRaw('1 = 0');
+            } else {
+                $queryBuilder->whereIn('tally_vouchers.voucher_type_parent', $allowedReadTypes);
+            }
+        }
+
         $statusFilter = trim((string) request()->input('status_filter', ''));
 
         if ($statusFilter === 'optional') {
@@ -57,6 +76,8 @@ class VoucherDataGrid extends BaseTallyDataGrid
             $queryBuilder->where('tally_vouchers.is_cancelled', true);
         } elseif ($statusFilter === 'shared') {
             $queryBuilder->whereNotNull('tally_vouchers.shared_at');
+        } elseif ($statusFilter === 'not_shared') {
+            $queryBuilder->whereNull('tally_vouchers.shared_at');
         } elseif ($statusFilter === 'unpaid') {
             $queryBuilder->whereExists(static function ($sub) use ($companyId): void {
                 $sub->select(DB::raw('1'))
@@ -105,7 +126,10 @@ class VoucherDataGrid extends BaseTallyDataGrid
         $this->addFilter('voucher_number', 'tally_vouchers.voucher_number');
         $this->addFilter('voucher_type_parent', 'tally_vouchers.voucher_type_parent');
         $this->addFilter('party_name', 'tally_vouchers.party_name');
-        $this->addFilter('total_amount', 'tally_vouchers.total_amount');
+
+        if ($canViewPurchaseCost) {
+            $this->addFilter('total_amount', 'tally_vouchers.total_amount');
+        }
 
         return $queryBuilder;
     }
@@ -115,6 +139,8 @@ class VoucherDataGrid extends BaseTallyDataGrid
      */
     public function prepareColumns(): void
     {
+        $canViewPurchaseCost = CheckCompanyPermission::canViewPurchaseCost($this->resolveCompanyAccess());
+
         $this->addColumn([
             'index' => 'voucher_date',
             'label' => tally_t('tally_sync::app.vouchers.col-date'),
@@ -167,9 +193,13 @@ class VoucherDataGrid extends BaseTallyDataGrid
             'index' => 'total_amount',
             'label' => tally_t('tally_sync::app.vouchers.col-amount'),
             'type' => 'decimal',
-            'sortable' => true,
-            'filterable' => true,
+            'sortable' => $canViewPurchaseCost,
+            'filterable' => $canViewPurchaseCost,
             'closure' => static function ($row): string {
+                if ($row->total_amount === null) {
+                    return '<span class="text-xs text-gray-400">Restricted</span>';
+                }
+
                 return '<span class="font-mono font-bold">'.e(PaiseFormatter::formatInrDecimal((string) $row->total_amount)).'</span>';
             },
         ]);

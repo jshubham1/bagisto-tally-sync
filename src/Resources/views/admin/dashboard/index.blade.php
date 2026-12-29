@@ -11,88 +11,121 @@
     @if (! $activeCompany)
         @include('tally_sync::admin.partials.empty-company')
     @else
-        <form
-            method="GET"
-            action="{{ route('admin.tally_sync.dashboard.index') }}"
-            class="box-shadow mb-5 grid grid-cols-1 gap-3 rounded-xl bg-white p-4 dark:bg-gray-900 sm:grid-cols-2 lg:grid-cols-6"
-        >
-            <div>
-                <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
-                    @tallyLang('tally_sync::app.common.financial-year')
-                </label>
-                <select
-                    name="fy"
-                    class="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px]"
-                >
-                    @foreach ($fyOptions as $option)
-                        <option
-                            value="{{ $option['value'] }}"
-                            @selected(request('fy') === $option['value'])
-                        >
-                            {{ $option['label'] }}
-                        </option>
-                    @endforeach
-                </select>
-            </div>
-
-            <div>
-                <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
-                    @tallyLang('tally_sync::app.common.from-date')
-                </label>
+        <div class="box-shadow mb-5 rounded-xl bg-white p-4 dark:bg-gray-900">
+            <form
+                id="tally-dashboard-filter-form"
+                method="GET"
+                action="{{ route('admin.tally_sync.dashboard.index') }}"
+                class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-6"
+            >
                 <input
-                    type="date"
-                    name="from"
-                    value="{{ $period['from'] }}"
-                    class="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px]"
+                    type="hidden"
+                    id="tally-dashboard-period-mode"
+                    name="period_mode"
+                    value="{{ $periodMode ?? 'fy' }}"
                 />
-            </div>
-
-            <div>
-                <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
-                    @tallyLang('tally_sync::app.common.to-date')
-                </label>
                 <input
-                    type="date"
-                    name="to"
-                    value="{{ $period['to'] }}"
-                    class="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px]"
+                    type="hidden"
+                    name="granularity"
+                    value="{{ $granularity ?? 'month' }}"
                 />
-            </div>
 
-            <div>
-                <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
-                    @tallyLang('tally_sync::app.dashboard.inactive-customers')
-                </label>
-                <select
-                    name="inactive_days"
-                    class="min-h-[44px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs font-semibold text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px]"
-                >
-                    @foreach ([30, 60, 90, 120] as $days)
-                        <option
-                            value="{{ $days }}"
-                            @selected($inactiveDays === $days)
+                <div class="min-w-0">
+                    <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
+                        @tallyLang('tally_sync::app.common.financial-year')
+                    </label>
+                    <select
+                        id="tally-dashboard-fy"
+                        name="fy"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base font-semibold text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                    >
+                        @foreach ($fyOptions as $option)
+                            <option
+                                value="{{ $option['value'] }}"
+                                data-from="{{ $option['from'] }}"
+                                data-to="{{ $option['to'] }}"
+                                @selected(($activeFy ?? request('fy')) === $option['value'])
+                            >
+                                {{ $option['label'] }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="min-w-0">
+                    <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
+                        @tallyLang('tally_sync::app.common.from-date')
+                    </label>
+                    <input
+                        id="tally-dashboard-from"
+                        type="date"
+                        name="from"
+                        value="{{ $period['from'] }}"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                    />
+                </div>
+
+                <div class="min-w-0">
+                    <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
+                        @tallyLang('tally_sync::app.common.to-date')
+                    </label>
+                    <input
+                        id="tally-dashboard-to"
+                        type="date"
+                        name="to"
+                        value="{{ $period['to'] }}"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                    />
+                </div>
+
+                <div class="min-w-0">
+                    <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">
+                        @tallyLang('tally_sync::app.dashboard.inactive-customers')
+                    </label>
+                    <select
+                        name="inactive_days"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base font-semibold text-gray-800 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                    >
+                        @foreach ([30, 60, 90, 120] as $days)
+                            <option
+                                value="{{ $days }}"
+                                @selected($inactiveDays === $days)
+                            >
+                                {{ tally_t('tally_sync::app.dashboard.inactive-window', ['days' => $days]) }}
+                            </option>
+                        @endforeach
+                    </select>
+                </div>
+
+                <div class="flex flex-wrap items-end gap-2 sm:col-span-2">
+                    <button
+                        type="submit"
+                        class="primary-button min-h-[44px] flex-1 text-xs! md:min-h-[38px]"
+                    >
+                        @tallyLang('tally_sync::app.common.apply')
+                    </button>
+                    <a
+                        href="{{ route('admin.tally_sync.vouchers.create') }}"
+                        class="secondary-button inline-flex min-h-[44px] items-center justify-center text-xs! md:min-h-[38px]"
+                    >
+                        + @tallyLang('tally_sync::app.vouchers.create-bill')
+                    </a>
+                </div>
+            </form>
+
+            @if (! empty($periodPresets))
+                <div class="mt-3 flex flex-wrap items-center gap-1.5 border-t border-gray-100 pt-3 dark:border-gray-800">
+                    @foreach ($periodPresets as $presetItem)
+                        <a
+                            href="{{ route('admin.tally_sync.dashboard.index', ['preset' => $presetItem['key'], 'inactive_days' => $inactiveDays, 'granularity' => $granularity ?? 'month']) }}"
+                            class="inline-flex min-h-[44px] items-center rounded-full border px-3 text-xs font-semibold transition-colors md:min-h-[32px] {{ request('preset') === $presetItem['key'] ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-200 bg-gray-50 text-gray-700 hover:bg-gray-100 dark:border-gray-700 dark:bg-gray-800 dark:text-gray-200' }}"
                         >
-                            {{ tally_t('tally_sync::app.dashboard.inactive-window', ['days' => $days]) }}
-                        </option>
+                            {{ $presetItem['label'] }}
+                        </a>
                     @endforeach
-                </select>
-            </div>
-
-            <div class="flex items-end gap-2 sm:col-span-2">
-                <button
-                    type="submit"
-                    class="primary-button min-h-[44px] flex-1 text-xs! md:min-h-[38px]"
-                >
-                    @tallyLang('tally_sync::app.common.apply')
-                </button>
-                <a
-                    href="{{ route('admin.tally_sync.vouchers.create') }}"
-                    class="secondary-button min-h-[44px] text-xs! md:min-h-[38px]"
-                >
-                    + @tallyLang('tally_sync::app.vouchers.create-bill')
-                </a>
-            </div>
-        </form>
+                </div>
+            @endif
+        </div>
 
         @php
             $kpiCards = [
@@ -115,15 +148,15 @@
             @foreach ($kpiCards as $card)
                 <a
                     href="{{ $card['url'] }}"
-                    class="box-shadow min-w-0 rounded-xl bg-white p-4 transition-shadow hover:shadow-md dark:bg-gray-900"
+                    class="box-shadow min-w-0 rounded-xl bg-white p-3.5 transition-shadow hover:shadow-md dark:bg-gray-900 sm:p-4"
                 >
                     <div class="truncate text-[11px] font-bold uppercase tracking-wider text-gray-500 dark:text-gray-400">
                         @tallyLang($card['label'])
                     </div>
-                    <div class="mt-1.5 truncate font-mono text-lg font-extrabold {{ $card['tone'] }}">
+                    <div class="mt-1.5 truncate font-mono text-base font-extrabold sm:text-lg {{ $card['tone'] }}">
                         {{ $card['value'] }}
                     </div>
-                    <div class="mt-1 text-[11px] text-gray-500 dark:text-gray-400">
+                    <div class="mt-1 truncate text-[11px] text-gray-500 dark:text-gray-400">
                         {{ $card['meta'] }}
                     </div>
                 </a>
@@ -135,29 +168,52 @@
             $chartDatasets = [
                 [
                     'label' => tally_t('tally_sync::app.dashboard.total-sales'),
-                    'data' => array_map(static fn (array $row): float => round(((int) $row['sales_paise']) / 100, 2), $series),
+                    'data' => array_map(static fn (array $row): float => round(((int) ($row['sales_paise'] ?? 0)) / 100, 2), $series),
                     'backgroundColor' => '#2563EB',
                 ],
                 [
                     'label' => tally_t('tally_sync::app.dashboard.receipts'),
-                    'data' => array_map(static fn (array $row): float => round(((int) $row['receipt_paise']) / 100, 2), $series),
+                    'data' => array_map(static fn (array $row): float => round(((int) ($row['receipt_paise'] ?? 0)) / 100, 2), $series),
                     'backgroundColor' => '#16A34A',
                 ],
-                [
+            ];
+
+            if (! empty($canViewPurchaseCost)) {
+                $chartDatasets[] = [
                     'label' => tally_t('tally_sync::app.dashboard.total-purchase'),
-                    'data' => array_map(static fn (array $row): float => round(((int) $row['purchase_paise']) / 100, 2), $series),
+                    'data' => array_map(static fn (array $row): float => round(((int) ($row['purchase_paise'] ?? 0)) / 100, 2), $series),
                     'backgroundColor' => '#D97706',
-                ],
+                ];
+            }
+
+            $chartDatasets[] = [
+                'label' => tally_t('tally_sync::app.dashboard.payments'),
+                'data' => array_map(static fn (array $row): float => round(((int) ($row['payment_paise'] ?? 0)) / 100, 2), $series),
+                'backgroundColor' => '#7C3AED',
             ];
         @endphp
 
         <div class="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-3">
             <div class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900 lg:col-span-2">
-                <div class="mb-3 flex items-center justify-between gap-2">
+                <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                     <h2 class="text-sm font-bold text-gray-900 dark:text-white">
                         @tallyLang('tally_sync::app.dashboard.comparative-chart')
                     </h2>
-                    <span class="text-xs font-medium text-gray-500">{{ $period['fy_label'] }}</span>
+                    <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="text-xs font-medium text-gray-500">{{ $period['fy_label'] }}</span>
+                        <a
+                            href="{{ route('admin.tally_sync.dashboard.index', array_merge(request()->query(), ['granularity' => 'month'])) }}"
+                            class="inline-flex min-h-[44px] items-center rounded-md border px-2.5 text-xs font-semibold md:min-h-[30px] {{ ($granularity ?? 'month') === 'month' ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200' }}"
+                        >
+                            Month
+                        </a>
+                        <a
+                            href="{{ route('admin.tally_sync.dashboard.index', array_merge(request()->query(), ['granularity' => 'day'])) }}"
+                            class="inline-flex min-h-[44px] items-center rounded-md border px-2.5 text-xs font-semibold md:min-h-[30px] {{ ($granularity ?? 'month') === 'day' ? 'border-blue-600 bg-blue-600 text-white' : 'border-gray-300 bg-white text-gray-700 dark:border-gray-700 dark:bg-gray-950 dark:text-gray-200' }}"
+                        >
+                            Day
+                        </a>
+                    </div>
                 </div>
 
                 <v-opentally-chart
@@ -220,8 +276,14 @@
                 <div class="space-y-2 text-xs">
                     @forelse ($topCustomers as $row)
                         <div class="flex items-center justify-between gap-2 border-b border-gray-100 pb-2 dark:border-gray-800">
-                            <span class="truncate font-medium text-gray-800 dark:text-gray-200">{{ $row['party_name'] }}</span>
-                            <span class="shrink-0 font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) $row['total_amount_paise']) }}</span>
+                            @if (! empty($row['ledger_id']))
+                                <a href="{{ route('admin.tally_sync.parties.view', $row['ledger_id']) }}" class="truncate font-medium text-blue-700 hover:underline dark:text-blue-400">
+                                    {{ $row['party_name'] }}
+                                </a>
+                            @else
+                                <span class="truncate font-medium text-gray-800 dark:text-gray-200">{{ $row['party_name'] }}</span>
+                            @endif
+                            <span class="shrink-0 font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) ($row['total_amount_paise'] ?? 0)) }}</span>
                         </div>
                     @empty
                         <p class="text-gray-400">—</p>
@@ -234,8 +296,16 @@
                 <div class="space-y-2 text-xs">
                     @forelse ($topSuppliers as $row)
                         <div class="flex items-center justify-between gap-2 border-b border-gray-100 pb-2 dark:border-gray-800">
-                            <span class="truncate font-medium text-gray-800 dark:text-gray-200">{{ $row['party_name'] }}</span>
-                            <span class="shrink-0 font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) $row['total_amount_paise']) }}</span>
+                            @if (! empty($row['ledger_id']))
+                                <a href="{{ route('admin.tally_sync.parties.view', $row['ledger_id']) }}" class="truncate font-medium text-blue-700 hover:underline dark:text-blue-400">
+                                    {{ $row['party_name'] }}
+                                </a>
+                            @else
+                                <span class="truncate font-medium text-gray-800 dark:text-gray-200">{{ $row['party_name'] }}</span>
+                            @endif
+                            <span class="shrink-0 font-mono font-bold">
+                                {{ ($row['total_amount_paise'] ?? null) === null ? tally_t('tally_sync::app.common.restricted') : \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) $row['total_amount_paise']) }}
+                            </span>
                         </div>
                     @empty
                         <p class="text-gray-400">—</p>
@@ -249,7 +319,7 @@
                     @forelse ($topItems as $row)
                         <div class="flex items-center justify-between gap-2 border-b border-gray-100 pb-2 dark:border-gray-800">
                             <span class="truncate font-medium text-gray-800 dark:text-gray-200">{{ $row['stock_item_name'] }}</span>
-                            <span class="shrink-0 font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) $row['total_amount_paise']) }}</span>
+                            <span class="shrink-0 font-mono font-bold">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) ($row['total_amount_paise'] ?? 0)) }}</span>
                         </div>
                     @empty
                         <p class="text-gray-400">—</p>
@@ -306,8 +376,10 @@
                             @forelse ($inactiveItems as $item)
                                 <tr>
                                     <td class="py-2 pr-3 font-medium">{{ $item['name'] }}</td>
-                                    <td class="py-2 pr-3 text-right font-mono">{{ rtrim(rtrim((string) $item['closing_qty'], '0'), '.') }}</td>
-                                    <td class="py-2 text-right font-mono">{{ \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) $item['closing_value_paise']) }}</td>
+                                    <td class="py-2 pr-3 text-right font-mono">{{ rtrim(rtrim((string) $item['closing_qty'], '0'), '.') ?: '0' }}</td>
+                                    <td class="py-2 text-right font-mono">
+                                        {{ ($item['closing_value_paise'] ?? null) === null ? tally_t('tally_sync::app.common.restricted') : \OpenTally\BagistoTallySync\Support\PaiseFormatter::formatInr((int) $item['closing_value_paise']) }}
+                                    </td>
                                 </tr>
                             @empty
                                 <tr>
@@ -320,6 +392,46 @@
             </div>
         </div>
     @endif
+
+    @pushOnce('scripts')
+        <script>
+            document.addEventListener('DOMContentLoaded', function () {
+                const form = document.getElementById('tally-dashboard-filter-form');
+                const fySelect = document.getElementById('tally-dashboard-fy');
+                const fromInput = document.getElementById('tally-dashboard-from');
+                const toInput = document.getElementById('tally-dashboard-to');
+                const modeInput = document.getElementById('tally-dashboard-period-mode');
+
+                if (fySelect && form) {
+                    fySelect.addEventListener('change', function () {
+                        const selected = fySelect.options[fySelect.selectedIndex];
+
+                        if (modeInput) {
+                            modeInput.value = 'fy';
+                        }
+
+                        if (fromInput) {
+                            fromInput.value = selected?.dataset?.from || '';
+                        }
+
+                        if (toInput) {
+                            toInput.value = selected?.dataset?.to || '';
+                        }
+
+                        form.submit();
+                    });
+                }
+
+                [fromInput, toInput].forEach(function (el) {
+                    if (el && modeInput) {
+                        el.addEventListener('change', function () {
+                            modeInput.value = 'custom';
+                        });
+                    }
+                });
+            });
+        </script>
+    @endPushOnce
 
     @include('tally_sync::admin.partials.chart-component')
 </x-admin::layouts>

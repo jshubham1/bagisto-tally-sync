@@ -4,10 +4,31 @@ namespace OpenTally\BagistoTallySync\Tests;
 
 use Illuminate\Testing\TestResponse;
 use OpenTally\BagistoTallySync\Services\PairingService;
+use OpenTally\BagistoTallySync\Support\TallyLocale;
 use Webkul\Admin\Tests\AdminTestCase;
 
 class TallySyncTestCase extends AdminTestCase
 {
+    /**
+     * Reset scoped Tally locale state before each test case.
+     */
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        TallyLocale::reset();
+    }
+
+    /**
+     * Reset scoped Tally locale state after each test case.
+     */
+    protected function tearDown(): void
+    {
+        TallyLocale::reset();
+
+        parent::tearDown();
+    }
+
     /**
      * Generate a one-time pairing code and redeem it to obtain live agent credentials.
      *

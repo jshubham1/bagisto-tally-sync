@@ -98,6 +98,12 @@ return [
         'yes' => 'हां',
         'no' => 'नहीं',
         'back' => 'वापस',
+        'restricted' => 'प्रतिबंधित',
+        'open-whatsapp' => 'व्हाट्सएप खोलें (wa.me)',
+        'public-pdf-link' => 'पब्लिक PDF लिंक',
+        'add-item' => '+ आइटम जोड़ें',
+        'remove' => 'हटाएं',
+        'toggle-status' => 'चालू/बंद बदलें',
     ],
 
     'dashboard' => [
@@ -191,6 +197,16 @@ return [
         'create-stock-item' => 'नया स्टॉक आइटम बनाएं',
         'debit-leg' => 'डेबिट प्रविष्टियां (Dr)',
         'credit-leg' => 'क्रेडिट प्रविष्टियां (Cr)',
+        'inventory-lines' => 'इन्वेंट्री आइटम पंक्तियाँ',
+        'bill-allocations' => 'बिल आवंटन (Agst Ref / एडवांस)',
+        'bank-allocations' => 'बैंक / चेक / UTR विवरण',
+        'cn-dn-details' => 'क्रेडिट / डेबिट नोट जीएसटी विवरण',
+        'inward-production' => 'आवक (गंतव्य)',
+        'outward-consumption' => 'जावक (स्रोत)',
+        'download-quotation-pdf' => 'कोटेशन PDF',
+        'share-whatsapp' => 'व्हाट्सएप शेयर',
+        'cancel-quotation' => 'कोटेशन रद्द करें',
+        'edit-quotation' => 'कोटेशन संपादित करें',
         'types' => [
             'sales' => 'बिक्री इनवॉइस',
             'quotation' => 'कोटेशन / एस्टीमेट',
@@ -293,6 +309,8 @@ return [
         'unmapped-success' => 'SKU मैपिंग हटाई गई।',
         'sync-completed' => 'ऑप्ट-इन कैटलॉग सिंक पूर्ण (:count उत्पाद अपडेट हुए)।',
         'price-override-saved' => 'सुपर एडमिन मूल्य सिंक ओवरराइड अपडेट किया गया।',
+        'create-po' => 'खरीद ऑर्डर बनाएं',
+        'dry-run-no-changes' => 'इस ड्राई-रन में किसी कैटलॉग फ़ील्ड में बदलाव की आवश्यकता नहीं है।',
     ],
 
     'parties' => [
@@ -324,6 +342,10 @@ return [
         'quick-called' => 'कॉल किया — उत्तर नहीं मिला',
         'quick-sent-ledger' => 'पुष्टि हेतु खाता स्टेटमेंट भेजा',
         'quick-dispute' => 'दर / मात्रा स्पष्टीकरण लंबित',
+        'ageing-breakdown' => 'बकाया एजिंग विवरण',
+        'running-statement' => 'खाता स्टेटमेंट (रनिंग Dr/Cr शेष)',
+        'running-balance' => 'रनिंग शेष',
+        'open-html-statement' => 'प्रिंट स्टेटमेंट देखें',
     ],
 
     'ageing' => [
@@ -337,6 +359,10 @@ return [
         'rule-deleted' => 'ऑटो-रिमाइंडर नियम हटाया गया।',
         'rules-title' => 'क्लाउड ऑटो-रिमाइंडर नियम',
         'logs-title' => 'हाल की रिमाइंडर एवं साझाकरण गतिविधि',
+        'instant-reminder' => 'तुरंत भुगतान रिमाइंडर भेजें',
+        'cadence-daily' => 'दैनिक',
+        'edit-rule' => 'नियम संपादित करें',
+        'whatsapp-ready' => 'व्हाट्सएप संदेश तैयार है — भेजने के लिए टैप करें',
     ],
 
     'backups' => [
@@ -361,6 +387,9 @@ return [
         'col-size' => 'एन्क्रिप्टेड आकार',
         'col-folder' => 'कंपनी फ़ोल्डर',
         'col-created' => 'लिया गया समय',
+        'schedule-title' => 'स्वचालित क्लाउड बैकअप शेड्यूल',
+        'schedule-cadence' => 'बैकअप आवृत्ति',
+        'schedule-time' => 'समय (IST)',
     ],
 
     'setup' => [

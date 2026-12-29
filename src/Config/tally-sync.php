@@ -64,6 +64,8 @@ return [
     'default_backup_policy' => [
         'enabled' => true,
         'schedule' => 'daily',
+        'cadence' => 'daily',
+        'time_ist' => '02:00',
         'keep_daily' => 7,
         'keep_weekly' => 4,
         'keep_monthly' => 12,

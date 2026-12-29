@@ -5,6 +5,7 @@ namespace OpenTally\BagistoTallySync\DataGrids;
 use Carbon\Carbon;
 use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Support\SignPresenter;
 
 class ReceivableDataGrid extends BaseTallyDataGrid
@@ -24,10 +25,16 @@ class ReceivableDataGrid extends BaseTallyDataGrid
     protected $sortOrder = 'asc';
 
     /**
-     * Prepare the multi-DB query builder for receivable or payable outstanding bills.
+     * Prepare the multi-DB query builder for receivable or payable bills with RBAC scoping.
      */
     public function prepareQueryBuilder(): Builder
     {
+        $companyId = $this->resolveCompanyId();
+
+        $tablePrefix = DB::getTablePrefix();
+
+        $allowedGroups = CheckCompanyPermission::allowedLedgerGroups($this->resolveCompanyAccess());
+
         $billType = request()->input('bill_type') === 'payable' ? 'payable' : 'receivable';
 
         $queryBuilder = DB::table('tally_outstanding_bills')
@@ -42,8 +49,31 @@ class ReceivableDataGrid extends BaseTallyDataGrid
                 'tally_outstanding_bills.pending_amount',
                 'tally_outstanding_bills.bill_type',
             ])
-            ->where('tally_outstanding_bills.tally_company_id', $this->resolveCompanyId())
+            ->where('tally_outstanding_bills.tally_company_id', $companyId)
             ->where('tally_outstanding_bills.bill_type', $billType);
+
+        if (
+            $allowedGroups !== null
+            && $allowedGroups !== []
+        ) {
+            $lower = array_values(array_unique(array_map(static fn (string $g): string => strtolower($g), $allowedGroups)));
+
+            $placeholders = implode(', ', array_fill(0, count($lower), '?'));
+
+            $queryBuilder->where(static function ($query) use ($companyId, $tablePrefix, $placeholders, $lower): void {
+                $query->whereRaw("LOWER(COALESCE({$tablePrefix}tally_outstanding_bills.party_group, '')) IN ({$placeholders})", $lower)
+                    ->orWhereExists(static function ($sub) use ($companyId, $tablePrefix, $placeholders, $lower): void {
+                        $sub->select(DB::raw('1'))
+                            ->from('tally_ledgers')
+                            ->where('tally_ledgers.tally_company_id', $companyId)
+                            ->whereColumn('tally_ledgers.tally_guid', 'tally_outstanding_bills.ledger_guid')
+                            ->where(static function ($inner) use ($tablePrefix, $placeholders, $lower): void {
+                                $inner->whereRaw("LOWER(COALESCE({$tablePrefix}tally_ledgers.parent_group, '')) IN ({$placeholders})", $lower)
+                                    ->orWhereRaw("LOWER(COALESCE({$tablePrefix}tally_ledgers.primary_group, '')) IN ({$placeholders})", $lower);
+                            });
+                    });
+            });
+        }
 
         $this->addFilter('party_name', 'tally_outstanding_bills.party_name');
         $this->addFilter('bill_name', 'tally_outstanding_bills.bill_name');

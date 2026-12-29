@@ -9,7 +9,7 @@
     ])
 
     <div class="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <div class="box-shadow rounded-xl bg-white p-5 dark:bg-gray-900">
+        <div class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900 sm:p-5">
             <h2 class="text-sm font-bold text-gray-900 dark:text-white">
                 1. @tallyLang('tally_sync::app.setup.download-bridge')
             </h2>
@@ -22,7 +22,7 @@
                     href="{{ $downloadUrl }}"
                     target="_blank"
                     rel="noopener noreferrer"
-                    class="primary-button min-h-[44px] text-xs!"
+                    class="primary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
                 >
                     @tallyLang('tally_sync::app.setup.download-bridge')
                 </a>
@@ -30,18 +30,18 @@
                 <form
                     method="POST"
                     action="{{ route('admin.tally_sync.setup.pair_code') }}"
-                    class="inline-flex flex-wrap items-center gap-2"
+                    class="flex w-full flex-wrap items-center gap-2 sm:w-auto"
                 >
                     @csrf
                     <input
                         type="text"
                         name="agent_label"
                         placeholder="Shop Counter PC"
-                        class="min-h-[44px] rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px]"
+                        class="min-h-[44px] w-full min-w-0 flex-1 rounded-lg border border-gray-300 bg-white px-3 text-base sm:w-auto dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     />
                     <button
                         type="submit"
-                        class="secondary-button min-h-[44px] text-xs! md:min-h-[38px]"
+                        class="secondary-button min-h-[44px] w-full text-xs! sm:w-auto md:min-h-[38px]"
                     >
                         @tallyLang('tally_sync::app.setup.generate-code')
                     </button>
@@ -64,7 +64,7 @@
                             href="{{ $latestPairing['deep_link'] }}"
                             target="_blank"
                             rel="noopener noreferrer"
-                            class="primary-button min-h-[44px] text-xs!"
+                            class="primary-button inline-flex min-h-[44px] w-full items-center justify-center text-xs! sm:w-auto md:min-h-[38px]"
                         >
                             @tallyLang('tally_sync::app.setup.connect-local')
                         </a>
@@ -72,14 +72,14 @@
                             type="text"
                             readonly
                             value="{{ $latestPairing['pair_string'] }}"
-                            class="min-h-[40px] flex-1 rounded-lg border border-blue-300 bg-white px-3 font-mono text-xs text-gray-800 dark:border-blue-800 dark:bg-gray-950 dark:text-gray-100"
+                            class="min-h-[44px] w-full min-w-0 max-w-full flex-1 rounded-lg border border-blue-300 bg-white px-3 font-mono text-base text-gray-800 sm:w-auto dark:border-blue-800 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                         />
                     </div>
                 </div>
             @endif
         </div>
 
-        <div class="box-shadow rounded-xl bg-white p-5 dark:bg-gray-900">
+        <div class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900 sm:p-5">
             <div class="flex flex-wrap items-center justify-between gap-2">
                 <h2 class="text-sm font-bold text-gray-900 dark:text-white">
                     2. @tallyLang('tally_sync::app.setup.diagnostics-title')
@@ -89,14 +89,14 @@
                         <form method="POST" action="{{ route('admin.tally_sync.setup.force_sync') }}">
                             @csrf
                             <input type="hidden" name="action" value="sync" />
-                            <button type="submit" class="secondary-button min-h-[38px] text-xs!">
+                            <button type="submit" class="secondary-button min-h-[44px] text-xs! md:min-h-[38px]">
                                 @tallyLang('tally_sync::app.setup.force-sync')
                             </button>
                         </form>
                         <form method="POST" action="{{ route('admin.tally_sync.setup.force_sync') }}">
                             @csrf
                             <input type="hidden" name="action" value="reports" />
-                            <button type="submit" class="secondary-button min-h-[38px] text-xs!">
+                            <button type="submit" class="secondary-button min-h-[44px] text-xs! md:min-h-[38px]">
                                 @tallyLang('tally_sync::app.reports.refresh-now')
                             </button>
                         </form>
@@ -111,7 +111,7 @@
                     @endphp
                     <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
                         <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div>
+                            <div class="min-w-0">
                                 <div class="text-xs font-bold text-gray-900 dark:text-white">
                                     {{ $agent->name }} <span class="font-mono text-gray-500">({{ $agent->machine_name }})</span>
                                 </div>
@@ -150,13 +150,13 @@
                             <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2.5 dark:border-gray-800">
                                 <form method="POST" action="{{ route('admin.tally_sync.setup.rotate_token', $agent->id) }}">
                                     @csrf
-                                    <button type="submit" class="secondary-button min-h-[34px] text-[11px]!">
+                                    <button type="submit" class="secondary-button min-h-[44px] text-xs! md:min-h-[36px]">
                                         @tallyLang('tally_sync::app.setup.rotate-token')
                                     </button>
                                 </form>
                                 <form method="POST" action="{{ route('admin.tally_sync.setup.revoke_agent', $agent->id) }}">
                                     @csrf
-                                    <button type="submit" class="rounded-lg border border-rose-300 bg-rose-50 px-3 py-1.5 text-[11px] font-bold text-rose-700 hover:bg-rose-100">
+                                    <button type="submit" class="inline-flex min-h-[44px] cursor-pointer items-center rounded-lg border border-rose-300 bg-rose-50 px-3 text-xs font-bold text-rose-700 hover:bg-rose-100 md:min-h-[36px]">
                                         @tallyLang('tally_sync::app.setup.revoke-agent')
                                     </button>
                                 </form>
@@ -174,7 +174,7 @@
         <form
             method="POST"
             action="{{ route('admin.tally_sync.setup.policy') }}"
-            class="box-shadow mb-5 rounded-xl bg-white p-5 dark:bg-gray-900"
+            class="box-shadow mb-5 rounded-xl bg-white p-4 dark:bg-gray-900 sm:p-5"
         >
             @csrf
             <input type="hidden" name="company_id" value="{{ $activeCompany->id }}" />
@@ -183,48 +183,49 @@
                 <h2 class="text-sm font-bold text-gray-900 dark:text-white">
                     3. @tallyLang('tally_sync::app.setup.power-settings') ({{ $activeCompany->name }})
                 </h2>
-                <button type="submit" class="primary-button min-h-[40px] text-xs!">
+                <button type="submit" class="primary-button min-h-[44px] text-xs! md:min-h-[38px]">
                     @tallyLang('tally_sync::app.common.save')
                 </button>
             </div>
 
             <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
+                <div class="min-w-0">
                     <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">Min Writable Date (GST Lock)</label>
                     <input
                         type="date"
                         name="min_writable_date"
                         value="{{ $activeCompany->min_writable_date?->format('Y-m-d') }}"
-                        class="min-h-[40px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     />
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">UPI VPA (Dynamic Invoice QR)</label>
                     <input
                         type="text"
                         name="upi_vpa"
                         value="{{ $companySettings['upi_vpa'] ?? '' }}"
                         placeholder="merchant@upi"
-                        class="min-h-[40px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     />
                 </div>
-                <div>
+                <div class="min-w-0">
                     <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">Maker-Checker Threshold (Paise)</label>
                     <input
                         type="number"
                         min="0"
                         name="require_two_step_approval_above_paise"
                         value="{{ (int) ($writePolicy['require_two_step_approval_above_paise'] ?? 0) }}"
-                        class="min-h-[40px] w-full rounded-lg border border-gray-300 bg-white px-3 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     />
                 </div>
                 <div class="flex items-end">
-                    <label class="inline-flex min-h-[40px] cursor-pointer items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+                    <label class="inline-flex min-h-[44px] w-full cursor-pointer items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200 md:min-h-[38px]">
                         <input type="hidden" name="is_sandbox" value="0" />
                         <input
                             type="checkbox"
                             name="is_sandbox"
                             value="1"
+                            class="h-5 w-5 rounded border-amber-400"
                             @checked($activeCompany->is_sandbox)
                         />
                         <span>Sandbox Test Company Mode</span>
@@ -242,11 +243,11 @@
                     'default_bank_ledger_guid' => 'Default Bank / Cash Ledger',
                     'default_round_off_ledger_guid' => 'Default Round Off Ledger',
                 ] as $field => $label)
-                    <div>
+                    <div class="min-w-0">
                         <label class="mb-1 block text-[11px] font-bold text-gray-600 dark:text-gray-300">{{ $label }}</label>
                         <select
                             name="{{ $field }}"
-                            class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                            class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-2.5 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                         >
                             <option value="">—</option>
                             @foreach ($ledgers as $ledger)
@@ -261,11 +262,11 @@
                     </div>
                 @endforeach
 
-                <div>
+                <div class="min-w-0">
                     <label class="mb-1 block text-[11px] font-bold text-gray-600 dark:text-gray-300">Default Godown</label>
                     <select
                         name="default_godown_guid"
-                        class="min-h-[38px] w-full rounded-lg border border-gray-300 bg-white px-2.5 text-xs dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-2.5 text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                     >
                         <option value="">—</option>
                         @foreach ($godowns as $godown)
@@ -280,16 +281,16 @@
                 </div>
             </div>
 
-            <div class="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-7">
+            <div class="grid grid-cols-1 gap-2.5 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-7">
                 @foreach ($voucherTypes as $type)
-                    <div class="rounded-lg border border-gray-200 p-2.5 dark:border-gray-800">
+                    <div class="min-w-0 rounded-lg border border-gray-200 p-2.5 dark:border-gray-800">
                         <div class="truncate text-[11px] font-bold text-gray-700 dark:text-gray-200">
                             @tallyLang("tally_sync::app.vouchers.types.{$type}")
                         </div>
                         <select
                             name="voucher_modes[{{ $type }}]"
                             @disabled($type === 'quotation')
-                            class="mt-1.5 min-h-[34px] w-full rounded border border-gray-300 bg-white px-2 text-[11px] font-semibold dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100"
+                            class="mt-1.5 min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-2 text-base font-semibold dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[36px] md:text-[11px]"
                         >
                             <option value="optional" @selected(($writePolicy['voucher_modes'][$type] ?? 'optional') === 'optional')>Optional (Draft)</option>
                             <option value="regular" @selected(($writePolicy['voucher_modes'][$type] ?? 'optional') === 'regular')>Regular</option>
@@ -300,8 +301,8 @@
         </form>
 
         @if ($isSuperAdmin)
-            <div class="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 dark:border-rose-900 dark:bg-rose-950/40">
-                <div>
+            <div class="mb-5 flex flex-col gap-3 rounded-xl border border-rose-300 bg-rose-50 p-4 dark:border-rose-900 dark:bg-rose-950/40 sm:flex-row sm:items-center sm:justify-between">
+                <div class="w-full min-w-0 sm:w-auto sm:flex-1">
                     <div class="text-xs font-extrabold uppercase text-rose-800 dark:text-rose-200">
                         @tallyLang('tally_sync::app.common.super-admin-only') &middot; @tallyLang('tally_sync::app.setup.purge-company')
                     </div>
@@ -312,12 +313,13 @@
                 <form
                     method="POST"
                     action="{{ route('admin.tally_sync.companies.purge', $activeCompany->id) }}"
+                    class="w-full sm:w-auto"
                 >
                     @csrf
                     @method('DELETE')
                     <button
                         type="submit"
-                        class="min-h-[40px] cursor-pointer rounded-lg bg-rose-600 px-4 text-xs font-bold text-white hover:bg-rose-700"
+                        class="min-h-[44px] w-full cursor-pointer rounded-lg bg-red-600 px-4 text-xs font-bold text-white hover:bg-red-700 sm:w-auto md:min-h-[38px]"
                     >
                         @tallyLang('tally_sync::app.setup.purge-company')
                     </button>

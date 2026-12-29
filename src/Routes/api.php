@@ -15,10 +15,12 @@ use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\IngestVouchersController;
 use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\OutboxAckController;
 use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\OutboxLeaseController;
 use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\PairController;
+use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\PublicPdfController;
 use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\ReconcileController;
 use OpenTally\BagistoTallySync\Http\Controllers\Api\V1\TokenRotateController;
 use OpenTally\BagistoTallySync\Http\Middleware\AuthenticateTallyAgent;
 use OpenTally\BagistoTallySync\Http\Middleware\DecompressTallyPayload;
+use OpenTally\BagistoTallySync\Http\Middleware\HandleSignedLinkErrors;
 use OpenTally\BagistoTallySync\Http\Middleware\VerifyTallyHmac;
 
 Route::post('/pair', [PairController::class, 'store'])
@@ -28,6 +30,12 @@ Route::post('/pair', [PairController::class, 'store'])
 Route::get('/backups/{uuid}/download', [BackupDownloadUrlController::class, 'download'])
     ->middleware('signed')
     ->name('tally_sync.api.backups.download');
+
+Route::get('/public-pdf/{type}/{id}', [PublicPdfController::class, 'show'])
+    ->whereIn('type', ['voucher', 'statement', 'quotation'])
+    ->whereNumber('id')
+    ->middleware([HandleSignedLinkErrors::class, 'signed'])
+    ->name('tally_sync.api.public_pdf');
 
 Route::middleware([
     AuthenticateTallyAgent::class,

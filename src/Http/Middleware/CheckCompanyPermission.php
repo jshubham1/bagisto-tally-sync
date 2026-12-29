@@ -7,6 +7,7 @@ use Illuminate\Http\Request;
 use OpenTally\BagistoTallySync\Models\TallyCompanyUserAccess;
 use OpenTally\BagistoTallySync\Repositories\TallyAdminPreferenceRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyCompanyUserAccessRepository;
+use OpenTally\BagistoTallySync\Services\OutboxWriteService;
 use Symfony\Component\HttpFoundation\Response;
 
 class CheckCompanyPermission
@@ -27,12 +28,213 @@ class CheckCompanyPermission
     ];
 
     /**
+     * Default voucher capability fallback matrix when voucher_permissions_json is null.
+     *
+     * @var array<string, array<string, array<string, bool>>>
+     */
+    protected const PRESET_VOUCHER_FALLBACKS = [
+        'owner' => [
+            '*' => ['read' => true, 'create' => true, 'edit' => true, 'cancel' => true, 'approve' => true],
+        ],
+        'accountant' => [
+            '*' => ['read' => true, 'create' => true, 'edit' => true, 'cancel' => true, 'approve' => true],
+        ],
+        'sales_staff' => [
+            'sales' => ['read' => true, 'create' => true, 'edit' => false, 'cancel' => false, 'approve' => false],
+            'quotation' => ['read' => true, 'create' => true, 'edit' => true, 'cancel' => false, 'approve' => false],
+            'sales_order' => ['read' => true, 'create' => true, 'edit' => false, 'cancel' => false, 'approve' => false],
+            'receipt' => ['read' => true, 'create' => true, 'edit' => false, 'cancel' => false, 'approve' => false],
+        ],
+        'viewer' => [
+            '*' => ['read' => true, 'create' => false, 'edit' => false, 'cancel' => false, 'approve' => false],
+        ],
+    ];
+
+    /**
      * Create a new middleware instance.
      */
     public function __construct(
         protected TallyCompanyUserAccessRepository $accessRepository,
         protected TallyAdminPreferenceRepository $preferenceRepository,
     ) {}
+
+    /**
+     * Resolve the active non-super-admin company access assignment bound to a request.
+     */
+    public static function resolveActiveAccess(Request $request): ?TallyCompanyUserAccess
+    {
+        $admin = auth()->guard('admin')->user();
+
+        if ($admin?->role?->permission_type === 'all') {
+            return null;
+        }
+
+        $bound = $request->attributes->get('tally_company_access');
+
+        if ($bound instanceof TallyCompanyUserAccess) {
+            return $bound;
+        }
+
+        if (! $admin) {
+            return null;
+        }
+
+        $companyId = $request->attributes->get('tally_active_company_id')
+            ?? $request->input('company_id')
+            ?? $request->input('tally_company_id')
+            ?? ($request->hasSession() ? $request->session()->get('tally_active_company_id') : null);
+
+        if (
+            ! is_numeric($companyId)
+            || (int) $companyId <= 0
+        ) {
+            return null;
+        }
+
+        $access = app(TallyCompanyUserAccessRepository::class)
+            ->findForCompanyAndAdmin((int) $companyId, (int) $admin->id);
+
+        if ($access instanceof TallyCompanyUserAccess) {
+            $request->attributes->set('tally_company_access', $access);
+        }
+
+        return $access instanceof TallyCompanyUserAccess ? $access : null;
+    }
+
+    /**
+     * Determine whether the caller may inspect purchase costs, stock rates, and closing valuations.
+     */
+    public static function canViewPurchaseCost(?TallyCompanyUserAccess $access): bool
+    {
+        if (! $access instanceof TallyCompanyUserAccess) {
+            return true;
+        }
+
+        return (bool) $access->can_view_purchase_cost;
+    }
+
+    /**
+     * Return the normalized allowlist of ledger groups, or null when unrestricted.
+     *
+     * @return array<int, string>|null
+     */
+    public static function allowedLedgerGroups(?TallyCompanyUserAccess $access): ?array
+    {
+        if (! $access instanceof TallyCompanyUserAccess) {
+            return null;
+        }
+
+        return self::normalizeGroupList($access->allowed_ledger_groups_json);
+    }
+
+    /**
+     * Return the normalized allowlist of stock groups, or null when unrestricted.
+     *
+     * @return array<int, string>|null
+     */
+    public static function allowedStockGroups(?TallyCompanyUserAccess $access): ?array
+    {
+        if (! $access instanceof TallyCompanyUserAccess) {
+            return null;
+        }
+
+        return self::normalizeGroupList($access->allowed_stock_groups_json);
+    }
+
+    /**
+     * Check whether any candidate group label matches a normalized group allowlist.
+     *
+     * @param  array<int, string>|null  $allowedGroups
+     * @param  array<int, string|null>  $candidates
+     */
+    public static function matchesAllowedGroup(?array $allowedGroups, array $candidates): bool
+    {
+        if ($allowedGroups === null) {
+            return true;
+        }
+
+        $allowedSet = array_flip(array_map(static fn (string $g): string => strtolower($g), $allowedGroups));
+
+        foreach ($candidates as $candidate) {
+            if (
+                is_string($candidate)
+                && trim($candidate) !== ''
+                && isset($allowedSet[strtolower(trim($candidate))])
+            ) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Determine whether an access row grants voucher:<type>:<action> capability.
+     */
+    public static function allowsVoucherAction(?TallyCompanyUserAccess $access, string $voucherType, string $action): bool
+    {
+        if (! $access instanceof TallyCompanyUserAccess) {
+            return true;
+        }
+
+        if ($access->role_preset === 'owner') {
+            return true;
+        }
+
+        $matrix = is_array($access->voucher_permissions_json)
+            ? $access->voucher_permissions_json
+            : (self::PRESET_VOUCHER_FALLBACKS[(string) $access->role_preset] ?? []);
+
+        $normalizedType = strtolower(trim($voucherType));
+
+        $normalizedAction = strtolower(trim($action));
+
+        return (bool) (
+            ($matrix[$normalizedType][$normalizedAction] ?? false)
+            || ($matrix[$normalizedType]['*'] ?? false)
+            || ($matrix['*'][$normalizedAction] ?? false)
+            || ($matrix['*']['*'] ?? false)
+        );
+    }
+
+    /**
+     * Return allowed voucher types for an action, or null when all voucher types are permitted.
+     *
+     * @return array<int, string>|null
+     */
+    public static function allowedVoucherTypesForAction(?TallyCompanyUserAccess $access, string $action = 'read'): ?array
+    {
+        if (! $access instanceof TallyCompanyUserAccess) {
+            return null;
+        }
+
+        if ($access->role_preset === 'owner') {
+            return null;
+        }
+
+        $matrix = is_array($access->voucher_permissions_json)
+            ? $access->voucher_permissions_json
+            : (self::PRESET_VOUCHER_FALLBACKS[(string) $access->role_preset] ?? []);
+
+        $normalizedAction = strtolower(trim($action));
+
+        if (
+            ($matrix['*'][$normalizedAction] ?? false)
+            || ($matrix['*']['*'] ?? false)
+        ) {
+            return null;
+        }
+
+        $allowed = [];
+
+        foreach (OutboxWriteService::VOUCHER_ENTITY_TYPES as $type) {
+            if (self::allowsVoucherAction($access, $type, $normalizedAction)) {
+                $allowed[] = $type;
+            }
+        }
+
+        return $allowed;
+    }
 
     /**
      * Enforce Super Admin bypass and fail-closed per-company RBAC permissions.
@@ -71,6 +273,36 @@ class CheckCompanyPermission
         $request->attributes->set('tally_company_access', $access);
 
         return $next($request);
+    }
+
+    /**
+     * Normalize an optional group allowlist JSON payload into unique trimmed strings.
+     *
+     * @return array<int, string>|null
+     */
+    protected static function normalizeGroupList(mixed $raw): ?array
+    {
+        if (! is_array($raw)) {
+            return null;
+        }
+
+        $cleaned = [];
+
+        foreach ($raw as $entry) {
+            if (! is_string($entry)) {
+                continue;
+            }
+
+            $trimmed = trim($entry);
+
+            if ($trimmed !== '') {
+                $cleaned[] = $trimmed;
+            }
+        }
+
+        $unique = array_values(array_unique($cleaned));
+
+        return $unique === [] ? null : $unique;
     }
 
     /**
@@ -137,23 +369,7 @@ class CheckCompanyPermission
                 return false;
             }
 
-            if ($access->role_preset === 'owner') {
-                return true;
-            }
-
-            $matrix = is_array($access->voucher_permissions_json)
-                ? $access->voucher_permissions_json
-                : [];
-
-            $voucherType = $parts[1];
-
-            $action = $parts[2];
-
-            return (bool) (
-                ($matrix[$voucherType][$action] ?? false)
-                || ($matrix['*'][$action] ?? false)
-                || ($matrix['*']['*'] ?? false)
-            );
+            return self::allowsVoucherAction($access, $parts[1], $parts[2]);
         }
 
         return false;

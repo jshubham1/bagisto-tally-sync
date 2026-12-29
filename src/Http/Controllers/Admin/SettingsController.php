@@ -147,6 +147,8 @@ class SettingsController extends TallyAdminController
             'default_bank_ledger_guid',
             'default_round_off_ledger_guid',
             'default_godown_guid',
+            'digest_email',
+            'monthly_report_email',
         ] as $key) {
             if (array_key_exists($key, $validated)) {
                 $existingSettings[$key] = $validated[$key];
@@ -160,6 +162,32 @@ class SettingsController extends TallyAdminController
             'write_policy_json' => $updatedPolicy,
             'settings_json' => $existingSettings,
         ];
+
+        if (
+            array_key_exists('backup_enabled', $validated)
+            || array_key_exists('backup_cadence', $validated)
+            || array_key_exists('backup_time_ist', $validated)
+        ) {
+            $existingBackupPolicy = array_merge(
+                (array) config('tally-sync.default_backup_policy', []),
+                is_array($company->backup_policy_json) ? $company->backup_policy_json : []
+            );
+
+            if (array_key_exists('backup_enabled', $validated)) {
+                $existingBackupPolicy['enabled'] = (bool) $validated['backup_enabled'];
+            }
+
+            if (isset($validated['backup_cadence'])) {
+                $existingBackupPolicy['cadence'] = (string) $validated['backup_cadence'];
+                $existingBackupPolicy['schedule'] = (string) $validated['backup_cadence'];
+            }
+
+            if (isset($validated['backup_time_ist'])) {
+                $existingBackupPolicy['time_ist'] = (string) $validated['backup_time_ist'];
+            }
+
+            $updateData['backup_policy_json'] = $existingBackupPolicy;
+        }
 
         foreach (['is_sandbox', 'sync_enabled', 'auto_sync_stock', 'auto_sync_hsn_gst'] as $flag) {
             if (array_key_exists($flag, $validated)) {

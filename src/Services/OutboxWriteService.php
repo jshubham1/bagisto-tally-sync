@@ -192,6 +192,7 @@ class OutboxWriteService
 
         $sanitizedPayload = $payload;
         $sanitizedPayload['tally_action'] = $validated['tally_action'];
+        $sanitizedPayload['action'] = $validated['tally_action'];
         $sanitizedPayload['is_optional'] = $validated['posting_mode'] === 'optional';
         $sanitizedPayload['remote_id'] = $remoteId;
         $sanitizedPayload['gst_mode'] = $validated['gst_mode'];
@@ -718,7 +719,7 @@ class OutboxWriteService
 
         $postingMode = $this->resolvePostingMode($entityType, $payload, $policy);
 
-        $tallyAction = $entityType === 'voucher_cancel' ? 'Cancel' : 'Create';
+        $tallyAction = $this->resolveTallyAction($entityType, $requestedAction, $payload);
 
         $voucherDate = InputNormalizer::nullableDate($payload['voucher_date'] ?? null);
 
@@ -735,6 +736,10 @@ class OutboxWriteService
             ) {
                 $this->guardAutoRenumberBackDate($company, $entityType, $payload, $voucherDate);
             }
+        }
+
+        if ($entityType === 'stock_journal') {
+            $this->validateStockJournalLines($payload);
         }
 
         $entriesResult = $this->validateLedgerEntries($entityType, $payload, $policy);
@@ -1143,7 +1148,7 @@ class OutboxWriteService
         array $payload,
         array $normalizedEntries,
     ): string {
-        $partyGstin = InputNormalizer::nullableString($payload['party_gstin'] ?? null, 20);
+        $partyGstin = InputNormalizer::nullableString($payload['party_gstin'] ?? ($payload['gstin'] ?? null), 20);
 
         if (
             $partyGstin !== null
@@ -1443,6 +1448,111 @@ class OutboxWriteService
         $log = $query->first();
 
         return $log instanceof TallyWriteAuditLog ? $log : null;
+    }
+
+    /**
+     * Resolve safe Tally XML action allowing Create, Cancel, or Alter for web-managed masters.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function resolveTallyAction(string $entityType, string $requestedAction, array $payload): string
+    {
+        if ($entityType === 'voucher_cancel') {
+            return 'Cancel';
+        }
+
+        if ($requestedAction === 'alter') {
+            if (! in_array($entityType, ['ledger', 'stock_item'], true)) {
+                throw new OutboxValidationException(
+                    'alter_not_supported',
+                    'ACTION="Alter" is only supported for ledger and stock_item masters.',
+                    422
+                );
+            }
+
+            $masterName = InputNormalizer::nullableString($payload['name'] ?? ($payload['master_name'] ?? null), 255);
+
+            if ($masterName === null) {
+                throw new OutboxValidationException(
+                    'master_name_required',
+                    'Altering a ledger or stock item requires a non-empty master name.',
+                    422
+                );
+            }
+
+            return 'Alter';
+        }
+
+        return 'Create';
+    }
+
+    /**
+     * Validate that a Stock Journal includes at least one outflow and one inflow inventory line.
+     *
+     * @param  array<string, mixed>  $payload
+     */
+    protected function validateStockJournalLines(array $payload): void
+    {
+        $lines = is_array($payload['lines'] ?? null) ? $payload['lines'] : [];
+
+        $hasOut = false;
+
+        $hasIn = false;
+
+        foreach ($lines as $index => $line) {
+            if (! is_array($line)) {
+                throw new OutboxValidationException(
+                    'invalid_stock_journal_line',
+                    "Stock Journal line at index {$index} must be an object.",
+                    422
+                );
+            }
+
+            $itemName = InputNormalizer::nullableString($line['stock_item_name'] ?? ($line['name'] ?? null), 255);
+
+            if ($itemName === null) {
+                throw new OutboxValidationException(
+                    'missing_stock_item_name',
+                    "Stock Journal line at index {$index} requires a stock_item_name.",
+                    422
+                );
+            }
+
+            $qty = (float) ($line['qty'] ?? $line['billed_qty'] ?? 0);
+
+            if ($qty <= 0) {
+                throw new OutboxValidationException(
+                    'invalid_stock_journal_qty',
+                    "Stock Journal line '{$itemName}' requires a positive quantity.",
+                    422
+                );
+            }
+
+            $direction = strtolower(trim((string) ($line['direction'] ?? '')));
+
+            if ($direction === 'out') {
+                $hasOut = true;
+            } elseif ($direction === 'in') {
+                $hasIn = true;
+            } else {
+                throw new OutboxValidationException(
+                    'invalid_stock_journal_direction',
+                    "Stock Journal line '{$itemName}' direction must be 'in' or 'out'.",
+                    422
+                );
+            }
+        }
+
+        if (
+            ! $hasOut
+            || ! $hasIn
+        ) {
+            throw new OutboxValidationException(
+                'stock_journal_lines_required',
+                'Stock Journal requires at least one outflow (out) and one inflow (in) inventory line.',
+                422
+            );
+        }
     }
 
     /**

@@ -197,7 +197,8 @@ it('serves voucher datagrid, invoice pdfs across locales, thermal slip, nic eway
         ->and($spy->payload['recipient'])->toBe('9829012345')
         ->and($spy->payload['locale'])->toBe('en')
         ->and($spy->payload['channel'])->toBe('whatsapp_cloud')
-        ->and($spy->payload['statement_url'])->toContain('/vouchers/'.$voucher->id.'/pdf')
+        ->and($spy->payload['statement_url'])->toContain('/api/tally-sync/v1/public-pdf/voucher/'.$voucher->id)
+        ->and($spy->payload['statement_url'])->toContain('signature=')
         ->and($voucher->share_count)->toBe(3)
         ->and(TallyCommunicationLog::where('reference_id', $voucher->id)->where('channel', 'whatsapp_cloud')->where('provider_ref', 'wamid.test-share-001')->exists())->toBeTrue();
 });

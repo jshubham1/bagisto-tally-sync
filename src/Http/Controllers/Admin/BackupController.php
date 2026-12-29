@@ -66,10 +66,16 @@ class BackupController extends TallyAdminController
         $canManageBackups = $this->isSuperAdmin()
             || (bool) ($chrome['companyAccess']?->can_manage_backups ?? false);
 
+        $backupPolicy = array_merge(
+            (array) config('tally-sync.default_backup_policy', []),
+            is_array($company?->backup_policy_json) ? $company->backup_policy_json : []
+        );
+
         return view('tally_sync::admin.backups.index', array_merge($chrome, [
             'snapshots' => $snapshots,
             'canManageBackups' => $canManageBackups,
             'backupDisk' => (string) config('tally-sync.backup_disk', 'private'),
+            'backupPolicy' => $backupPolicy,
             'latestCaShare' => $request->hasSession() ? $request->session()->get('tally_latest_ca_share') : null,
         ]));
     }
@@ -101,6 +107,70 @@ class BackupController extends TallyAdminController
             return response()->json([
                 'company_id' => (int) $company->id,
                 'backup_requested' => true,
+                'message' => $message,
+            ]);
+        }
+
+        return back()->with('success', $message);
+    }
+
+    /**
+     * Persist automated cloud backup schedule policy (enabled, cadence, and IST run time).
+     */
+    public function updatePolicy(Request $request): JsonResponse|RedirectResponse
+    {
+        $company = $this->resolveAuthorizedCompany(
+            $request,
+            $this->companyRepository,
+            $this->accessRepository,
+            $this->preferenceRepository,
+            'can_manage_backups'
+        );
+
+        if (! $company) {
+            abort(422, 'No active Tally company selected.');
+        }
+
+        $validated = $request->validate([
+            'enabled' => ['sometimes', 'boolean'],
+            'cadence' => ['required', 'string', 'in:daily,weekly,monthly,manual'],
+            'time_ist' => ['nullable', 'string', 'regex:/^\d{2}:\d{2}$/'],
+            'day_of_week' => ['nullable', 'integer', 'min:0', 'max:6'],
+            'day_of_month' => ['nullable', 'integer', 'min:1', 'max:28'],
+        ]);
+
+        $existingPolicy = array_merge(
+            (array) config('tally-sync.default_backup_policy', []),
+            is_array($company->backup_policy_json) ? $company->backup_policy_json : []
+        );
+
+        $updatedPolicy = array_merge($existingPolicy, [
+            'enabled' => array_key_exists('enabled', $validated)
+                ? (bool) $validated['enabled']
+                : ($validated['cadence'] !== 'manual'),
+            'cadence' => (string) $validated['cadence'],
+            'schedule' => (string) $validated['cadence'],
+            'time_ist' => (string) ($validated['time_ist'] ?? $existingPolicy['time_ist'] ?? '02:00'),
+        ]);
+
+        if (array_key_exists('day_of_week', $validated)) {
+            $updatedPolicy['day_of_week'] = $validated['day_of_week'];
+        }
+
+        if (array_key_exists('day_of_month', $validated)) {
+            $updatedPolicy['day_of_month'] = $validated['day_of_month'];
+        }
+
+        $this->companyRepository->update([
+            'backup_policy_json' => $updatedPolicy,
+        ], (int) $company->id);
+
+        $message = tally_t('tally_sync::app.setup.settings-saved');
+
+        if ($request->expectsJson()) {
+            return response()->json([
+                'company_id' => (int) $company->id,
+                'backup_policy' => $updatedPolicy,
                 'message' => $message,
             ]);
         }

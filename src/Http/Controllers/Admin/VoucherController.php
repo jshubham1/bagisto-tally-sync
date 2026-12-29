@@ -11,6 +11,7 @@ use Illuminate\View\View;
 use OpenTally\BagistoTallySync\Contracts\TallyNotifierContract;
 use OpenTally\BagistoTallySync\DataGrids\VoucherDataGrid;
 use OpenTally\BagistoTallySync\Exceptions\OutboxValidationException;
+use OpenTally\BagistoTallySync\Http\Middleware\CheckCompanyPermission;
 use OpenTally\BagistoTallySync\Http\Requests\CancelVoucherRequest;
 use OpenTally\BagistoTallySync\Models\TallyCompany;
 use OpenTally\BagistoTallySync\Models\TallyVoucher;
@@ -22,6 +23,7 @@ use OpenTally\BagistoTallySync\Repositories\TallyLedgerRepository;
 use OpenTally\BagistoTallySync\Repositories\TallyVoucherRepository;
 use OpenTally\BagistoTallySync\Services\OutboxWriteService;
 use OpenTally\BagistoTallySync\Services\PdfRendererService;
+use OpenTally\BagistoTallySync\Services\TallyNotificationMail;
 use OpenTally\BagistoTallySync\Support\EwayJsonExporter;
 use OpenTally\BagistoTallySync\Support\PaiseFormatter;
 use OpenTally\BagistoTallySync\Support\TallyLocale;
@@ -40,6 +42,18 @@ class VoucherController extends TallyAdminController
         'modern_gst' => 'modern',
         'modern' => 'modern',
         'simple' => 'simple',
+    ];
+
+    /**
+     * Voucher parent types considered purchase-cost sensitive under RBAC.
+     *
+     * @var array<int, string>
+     */
+    protected const PURCHASE_VOUCHER_TYPES = [
+        'purchase',
+        'purchase_order',
+        'receipt_note',
+        'debit_note',
     ];
 
     /**
@@ -78,10 +92,14 @@ class VoucherController extends TallyAdminController
 
         $chrome = $this->buildChromeContext($request, $company, $accessible, 'vouchers');
 
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        $allowedReadTypes = CheckCompanyPermission::allowedVoucherTypesForAction($access, 'read');
+
         return view('tally_sync::admin.vouchers.index', array_merge($chrome, [
             'statusFilter' => (string) $request->input('status_filter', ''),
             'voucherTypeFilter' => (string) $request->input('voucher_type_parent', ''),
-            'voucherTypes' => OutboxWriteService::VOUCHER_ENTITY_TYPES,
+            'voucherTypes' => $allowedReadTypes ?? OutboxWriteService::VOUCHER_ENTITY_TYPES,
         ]));
     }
 
@@ -97,15 +115,46 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'read');
 
         $voucher->load(['lines', 'ledgerEntries']);
+
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        $redactPurchaseCost = ! CheckCompanyPermission::canViewPurchaseCost($access)
+            && in_array((string) $voucher->voucher_type_parent, self::PURCHASE_VOUCHER_TYPES, true);
+
+        if ($redactPurchaseCost) {
+            $voucher->setAttribute('total_amount', null);
+            $voucher->setAttribute('taxable_amount', null);
+            $voucher->setAttribute('tax_amount', null);
+
+            foreach ($voucher->lines as $line) {
+                $line->setAttribute('rate', null);
+                $line->setAttribute('amount', null);
+            }
+
+            foreach ($voucher->ledgerEntries as $entry) {
+                $entry->setAttribute('signed_amount', null);
+            }
+        }
+
+        $publicPdfUrl = $this->pdfRendererService->signedPublicPdfUrl(
+            'voucher',
+            (int) $voucher->id,
+            (int) $company->id,
+            ['locale' => TallyLocale::code()]
+        );
 
         if ($request->expectsJson()) {
             return response()->json([
                 'voucher' => $voucher,
-                'formatted_total' => PaiseFormatter::formatInrDecimal((string) $voucher->total_amount),
+                'formatted_total' => $redactPurchaseCost
+                    ? 'Restricted'
+                    : PaiseFormatter::formatInrDecimal((string) $voucher->total_amount),
+                'purchase_cost_redacted' => $redactPurchaseCost,
                 'pdf_url' => route('admin.tally_sync.vouchers.pdf', $voucher->id),
+                'public_pdf_url' => $publicPdfUrl,
                 'thermal_url' => route('admin.tally_sync.vouchers.thermal', $voucher->id),
                 'eway_url' => route('admin.tally_sync.vouchers.eway_json', $voucher->id),
             ]);
@@ -125,6 +174,8 @@ class VoucherController extends TallyAdminController
         return view('tally_sync::admin.vouchers.view', array_merge($chrome, [
             'voucher' => $voucher,
             'partyLedger' => $partyLedger,
+            'publicPdfUrl' => $publicPdfUrl,
+            'purchaseCostRedacted' => $redactPurchaseCost,
             'allowExternalCancel' => $this->isSuperAdmin()
                 && (bool) (($company->write_policy_json['allow_cancel_external_vouchers'] ?? false)),
         ]));
@@ -142,7 +193,7 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'read');
 
         $rawTemplate = strtolower(trim((string) $request->input('template', 'tally_classic')));
 
@@ -172,7 +223,7 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'read');
 
         $width = (int) $request->input('width', 80) === 58 ? 58 : 80;
 
@@ -195,7 +246,7 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'read');
 
         $voucher->load('lines');
 
@@ -214,7 +265,7 @@ class VoucherController extends TallyAdminController
     }
 
     /**
-     * Log and dispatch WhatsApp or Email sharing for a voucher and update share counters.
+     * Log and dispatch WhatsApp or Email sharing using an expiring signed public PDF link.
      */
     public function share(Request $request, int $id): JsonResponse|RedirectResponse
     {
@@ -225,7 +276,7 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'read');
 
         $channel = in_array($request->input('channel'), ['whatsapp_wa_me', 'whatsapp_cloud', 'email'], true)
             ? (string) $request->input('channel')
@@ -235,17 +286,22 @@ class VoucherController extends TallyAdminController
 
         $recipient = trim((string) $request->input('recipient', ''));
 
-        $pdfUrl = route('admin.tally_sync.vouchers.pdf', ['id' => $voucher->id, 'locale' => $locale]);
+        $publicPdfUrl = $this->pdfRendererService->signedPublicPdfUrl(
+            'voucher',
+            (int) $voucher->id,
+            (int) $company->id,
+            ['locale' => $locale]
+        );
 
         $amountFormatted = PaiseFormatter::formatInrDecimal((string) $voucher->total_amount);
 
         $shareMessage = sprintf(
-            '%s — %s %s (%s). PDF: %s',
+            '%s — %s %s (%s). Download PDF: %s',
             $company->name,
             $voucher->voucher_type,
             (string) ($voucher->voucher_number ?: '#'.$voucher->id),
             $amountFormatted,
-            $pdfUrl
+            $publicPdfUrl
         );
 
         $waMeUrl = null;
@@ -274,17 +330,23 @@ class VoucherController extends TallyAdminController
                 : 'https://wa.me/?text='.rawurlencode($shareMessage);
 
             $status = 'clicked';
-        } elseif (
-            $channel === 'email'
-            && $recipient !== ''
-        ) {
-            try {
-                Mail::raw($shareMessage, static function ($mail) use ($recipient, $company, $voucher): void {
-                    $mail->to($recipient)
-                        ->subject("{$company->name} - {$voucher->voucher_type} ".($voucher->voucher_number ?: $voucher->id));
-                });
-            } catch (Throwable) {
+        } elseif ($channel === 'email') {
+            if (
+                $recipient === ''
+                || filter_var($recipient, FILTER_VALIDATE_EMAIL) === false
+            ) {
                 $status = 'failed';
+                $errorCode = 'missing_email';
+            } else {
+                try {
+                    Mail::to($recipient)->send(new TallyNotificationMail(
+                        "{$company->name} - {$voucher->voucher_type} ".($voucher->voucher_number ?: $voucher->id),
+                        $shareMessage
+                    ));
+                } catch (Throwable) {
+                    $status = 'failed';
+                    $errorCode = 'mail_delivery_failed';
+                }
             }
         } elseif ($channel === 'whatsapp_cloud') {
             $delivery = $this->notifier->sendReminder([
@@ -294,7 +356,7 @@ class VoucherController extends TallyAdminController
                 'recipient' => $recipient,
                 'locale' => $locale,
                 'message' => $shareMessage,
-                'statement_url' => $pdfUrl,
+                'statement_url' => $publicPdfUrl,
                 'channel' => 'whatsapp_cloud',
             ]);
 
@@ -331,7 +393,7 @@ class VoucherController extends TallyAdminController
             'provider_ref' => $providerRef,
             'error_code' => $errorCode,
             'sent_by_admin_id' => (int) auth()->guard('admin')->id(),
-            'sent_at' => now(),
+            'sent_at' => $status === 'failed' ? null : now(),
         ]);
 
         $this->voucherRepository->update([
@@ -345,11 +407,15 @@ class VoucherController extends TallyAdminController
             return response()->json([
                 'status' => $status,
                 'wa_me_url' => $waMeUrl,
+                'public_pdf_url' => $publicPdfUrl,
                 'message' => $message,
             ]);
         }
 
-        return back()->with('success', $message);
+        return back()
+            ->with('success', $message)
+            ->with('tally_wa_me_url', $waMeUrl)
+            ->with('tally_public_pdf_url', $publicPdfUrl);
     }
 
     /**
@@ -364,7 +430,7 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'cancel');
 
         return $this->dispatchCancel($request, $company, $voucher, $this->isSuperAdmin());
     }
@@ -383,7 +449,7 @@ class VoucherController extends TallyAdminController
             $this->preferenceRepository
         );
 
-        $voucher = $this->findCompanyVoucher($company?->id ?? 0, $id);
+        $voucher = $this->findAuthorizedVoucher($request, $company?->id ?? 0, $id, 'cancel');
 
         return $this->dispatchCancel($request, $company, $voucher, true);
     }
@@ -430,9 +496,9 @@ class VoucherController extends TallyAdminController
     }
 
     /**
-     * Resolve a voucher scoped strictly to the active company or abort 404.
+     * Resolve a company-scoped voucher and enforce voucher:<type>:<action> RBAC permissions.
      */
-    protected function findCompanyVoucher(int $companyId, int $voucherId): TallyVoucher
+    protected function findAuthorizedVoucher(Request $request, int $companyId, int $voucherId, string $action): TallyVoucher
     {
         $voucher = $this->voucherRepository->getModel()
             ->newQuery()
@@ -442,6 +508,12 @@ class VoucherController extends TallyAdminController
 
         if (! $voucher instanceof TallyVoucher) {
             abort(404, 'Tally voucher not found.');
+        }
+
+        $access = CheckCompanyPermission::resolveActiveAccess($request);
+
+        if (! CheckCompanyPermission::allowsVoucherAction($access, (string) $voucher->voucher_type_parent, $action)) {
+            abort(403, 'You do not have permission for this voucher type.');
         }
 
         return $voucher;
