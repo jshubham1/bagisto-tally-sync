@@ -1216,6 +1216,13 @@ class OutboxWriteService
 
         $hasTax = ($cgstPaise + $sgstPaise + $igstPaise) > 0;
 
+        if (
+            $company->isNonGstBook()
+            && ! $hasTax
+        ) {
+            return 'non_gst';
+        }
+
         $placeOfSupply = InputNormalizer::nullableString($payload['place_of_supply'] ?? null, 80);
 
         $isInterState = GstValidator::isInterState(
@@ -1263,6 +1270,15 @@ class OutboxWriteService
                 'Intra-state CGST and SGST amounts must match.',
                 422
             );
+        }
+
+        if (
+            $isInterState === null
+            && $igstPaise > 0
+            && $cgstPaise === 0
+            && $sgstPaise === 0
+        ) {
+            return 'inter_state';
         }
 
         return $isInterState === true ? 'inter_state' : 'intra_state';

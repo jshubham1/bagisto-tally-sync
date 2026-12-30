@@ -34,6 +34,8 @@ class CompanyRegisterRequest extends FormRequest
             'ending_at' => ['nullable', 'date_format:Y-m-d'],
             'last_voucher_date' => ['nullable', 'date_format:Y-m-d'],
             'is_edit_log_enabled' => ['nullable', 'boolean'],
+            'source_port' => ['nullable', 'integer', 'min:1', 'max:65535'],
+            'source_label' => ['nullable', 'string', 'max:80'],
         ];
     }
 
@@ -42,6 +44,8 @@ class CompanyRegisterRequest extends FormRequest
      */
     protected function prepareForValidation(): void
     {
+        $rawSourcePort = $this->input('source_port');
+
         $this->merge([
             'company_guid' => InputNormalizer::nullableString($this->input('company_guid'), 64),
             'company_number' => trim((string) ($this->input('company_number') ?? '')),
@@ -53,6 +57,11 @@ class CompanyRegisterRequest extends FormRequest
             'starting_from' => InputNormalizer::nullableDate($this->input('starting_from')),
             'ending_at' => InputNormalizer::nullableDate($this->input('ending_at')),
             'last_voucher_date' => InputNormalizer::nullableDate($this->input('last_voucher_date')),
+            'source_port' => (
+                $rawSourcePort === null
+                || $rawSourcePort === ''
+            ) ? null : $rawSourcePort,
+            'source_label' => InputNormalizer::nullableString($this->input('source_label'), 80),
         ]);
     }
 }

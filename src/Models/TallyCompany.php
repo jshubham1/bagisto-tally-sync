@@ -137,6 +137,71 @@ class TallyCompany extends Model implements TallyCompanyContract
     }
 
     /**
+     * Resolve the effective accounting book mode ('gst' or 'non_gst') for this company.
+     */
+    public function bookMode(): string
+    {
+        $settings = is_array($this->settings_json) ? $this->settings_json : [];
+
+        $configured = strtolower(trim((string) ($settings['book_mode'] ?? 'auto')));
+
+        if (
+            $configured === 'gst'
+            || $configured === 'non_gst'
+        ) {
+            return $configured;
+        }
+
+        return trim((string) $this->gstin) !== '' ? 'gst' : 'non_gst';
+    }
+
+    /**
+     * Determine whether this company operates as a Non-GST accounting book.
+     */
+    public function isNonGstBook(): bool
+    {
+        return $this->bookMode() === 'non_gst';
+    }
+
+    /**
+     * Return the connected Tally XML HTTP port stored by the connector, if available.
+     */
+    public function sourcePort(): ?int
+    {
+        $settings = is_array($this->settings_json) ? $this->settings_json : [];
+
+        $rawPort = $settings['source_port'] ?? null;
+
+        if (
+            is_numeric($rawPort)
+            && (int) $rawPort >= 1
+            && (int) $rawPort <= 65535
+        ) {
+            return (int) $rawPort;
+        }
+
+        return null;
+    }
+
+    /**
+     * Return the optional Tally instance source label stored by the connector, if available.
+     */
+    public function sourceLabel(): ?string
+    {
+        $settings = is_array($this->settings_json) ? $this->settings_json : [];
+
+        $rawLabel = $settings['source_label'] ?? null;
+
+        if (! is_string($rawLabel)) {
+            return null;
+        }
+
+        $trimmed = trim($rawLabel);
+
+        return $trimmed !== '' ? $trimmed : null;
+    }
+
+    /**
      * Prevent deleting a company while verified backup blobs still exist.
      */
     protected static function booted(): void

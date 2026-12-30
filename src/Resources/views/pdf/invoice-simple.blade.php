@@ -11,8 +11,18 @@
     </style>
 </head>
 <body>
+    @php
+        $isNonGstDoc = (bool) ($isNonGstDocument ?? false);
+        $resolvedTitle = (string) ($documentTitle ?? ($isNonGstDoc ? tally_t('tally_sync::app.books.pdf-non-gst-title', [], $locale) : (string) $voucher->voucher_type));
+        $displayTitle = $locale === 'hi_IN' ? $resolvedTitle : mb_strtoupper($resolvedTitle, 'UTF-8');
+        $companyGstin = trim((string) ($company->gstin ?? ''));
+    @endphp
+
     <h2>{{ $company->name }}</h2>
-    <div>{{ $voucher->voucher_type }} #{{ $voucher->voucher_number ?? 'PENDING' }} | {{ $voucher->voucher_date?->format('d-m-Y') ?? '' }}</div>
+    @if (! $isNonGstDoc && $companyGstin !== '')
+        <div style="margin-bottom: 4px;">GSTIN: {{ $companyGstin }}</div>
+    @endif
+    <div><strong>{{ $displayTitle }}</strong> #{{ $voucher->voucher_number ?? 'PENDING' }} | {{ $voucher->voucher_date?->format('d-m-Y') ?? '' }}</div>
     <div style="margin-top: 6px;"><strong>Party:</strong> {{ $voucher->party_name ?? 'Cash' }}</div>
 
     <table>

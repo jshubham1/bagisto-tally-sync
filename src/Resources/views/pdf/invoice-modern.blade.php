@@ -19,12 +19,29 @@
     </style>
 </head>
 <body>
+    @php
+        $isNonGstDoc = (bool) ($isNonGstDocument ?? false);
+        $resolvedTitle = (string) ($documentTitle ?? ($isNonGstDoc ? tally_t('tally_sync::app.books.pdf-non-gst-title', [], $locale) : strtoupper((string) $voucher->voucher_type)));
+        $displayTitle = $locale === 'hi_IN' ? $resolvedTitle : mb_strtoupper($resolvedTitle, 'UTF-8');
+        $companyGstin = trim((string) ($company->gstin ?? ''));
+        $partyGstin = trim((string) ($voucher->party_gstin ?? ''));
+    @endphp
+
     <div class="banner">
         <h1>{{ $company->name }}</h1>
-        <div>
-            @if($company->gstin) GSTIN: {{ $company->gstin }} @endif
-            @if($company->state_name) &bull; {{ $company->state_name }} @endif
-        </div>
+        @if ((! $isNonGstDoc && $companyGstin !== '') || $company->state_name)
+            <div>
+                @if (! $isNonGstDoc && $companyGstin !== '')
+                    GSTIN: {{ $companyGstin }}
+                @endif
+                @if (! $isNonGstDoc && $companyGstin !== '' && $company->state_name)
+                    &bull;
+                @endif
+                @if ($company->state_name)
+                    {{ $company->state_name }}
+                @endif
+            </div>
+        @endif
     </div>
 
     <table class="grid">
@@ -32,11 +49,15 @@
             <td>
                 <strong>Billed To</strong><br>
                 {{ $voucher->party_name ?? 'Cash Customer' }}<br>
-                @if($voucher->party_gstin) GSTIN: {{ $voucher->party_gstin }}<br> @endif
-                @if($voucher->place_of_supply) Place of Supply: {{ $voucher->place_of_supply }} @endif
+                @if (! $isNonGstDoc && $partyGstin !== '')
+                    GSTIN: {{ $partyGstin }}<br>
+                @endif
+                @if ($voucher->place_of_supply)
+                    Place of Supply: {{ $voucher->place_of_supply }}
+                @endif
             </td>
             <td style="text-align: right;">
-                <strong>{{ strtoupper((string) $voucher->voucher_type) }}</strong><br>
+                <strong>{{ $displayTitle }}</strong><br>
                 No: {{ $voucher->voucher_number ?? 'DRAFT' }}<br>
                 Date: {{ $voucher->voucher_date?->format('d M Y') ?? '' }}<br>
                 @if($isOptional) <span class="badge">OPTIONAL DRAFT</span> @endif
@@ -49,10 +70,14 @@
         <thead>
             <tr>
                 <th>Item</th>
-                <th>HSN</th>
+                @if (! $isNonGstDoc)
+                    <th>HSN</th>
+                @endif
                 <th class="num">Qty</th>
                 <th class="num">Rate</th>
-                <th class="num">GST</th>
+                @if (! $isNonGstDoc)
+                    <th class="num">GST</th>
+                @endif
                 <th class="num">Amount</th>
             </tr>
         </thead>
@@ -60,10 +85,14 @@
             @foreach($lines as $line)
                 <tr>
                     <td>{{ $line->stock_item_name }}</td>
-                    <td>{{ $line->hsn_code ?? '-' }}</td>
+                    @if (! $isNonGstDoc)
+                        <td>{{ $line->hsn_code ?? '-' }}</td>
+                    @endif
                     <td class="num">{{ number_format((float) $line->billed_qty, 2) }} {{ $line->unit ?? '' }}</td>
                     <td class="num">{{ number_format((float) $line->rate, 2) }}</td>
-                    <td class="num">{{ number_format((float) $line->gst_rate, 2) }}%</td>
+                    @if (! $isNonGstDoc)
+                        <td class="num">{{ number_format((float) $line->gst_rate, 2) }}%</td>
+                    @endif
                     <td class="num">{{ number_format((float) $line->amount, 2) }}</td>
                 </tr>
             @endforeach
@@ -71,19 +100,44 @@
     </table>
 
     <table class="totals">
-        <tr>
-            <td>Taxable Amount</td>
-            <td class="num">{{ $formattedTaxable }}</td>
-        </tr>
-        <tr>
-            <td>GST Amount</td>
-            <td class="num">{{ $formattedTax }}</td>
-        </tr>
+        @if (! $isNonGstDoc)
+            <tr>
+                <td>Taxable Amount</td>
+                <td class="num">{{ $formattedTaxable }}</td>
+            </tr>
+            <tr>
+                <td>GST Amount</td>
+                <td class="num">{{ $formattedTax }}</td>
+            </tr>
+        @endif
         <tr class="grand">
             <td>Total Payable</td>
             <td class="num">{{ $formattedTotal }}</td>
         </tr>
     </table>
+
+    @if (! $isNonGstDoc && count($hsnRows) > 0)
+        <table class="items" style="margin-top: 12px;">
+            <thead>
+                <tr>
+                    <th>HSN/SAC</th>
+                    <th class="num">GST Rate</th>
+                    <th class="num">Taxable Value</th>
+                    <th class="num">Estimated Tax</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach($hsnRows as $hsn)
+                    <tr>
+                        <td>{{ $hsn['hsn_code'] }}</td>
+                        <td class="num">{{ $hsn['gst_rate'] }}%</td>
+                        <td class="num">{{ $hsn['taxable_formatted'] }}</td>
+                        <td class="num">{{ $hsn['tax_formatted'] }}</td>
+                    </tr>
+                @endforeach
+            </tbody>
+        </table>
+    @endif
 
     @if($upiQrDataUri)
         <div style="margin-top: 16px;">

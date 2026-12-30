@@ -120,9 +120,9 @@ class PdfRendererService
     }
 
     /**
-     * Render a branded GST invoice PDF with HSN summary and optional dynamic NPCI UPI QR.
+     * Render invoice or Non-GST bill HTML in the requested template variant and locale.
      */
-    public function renderInvoicePdf(
+    public function renderInvoiceHtml(
         TallyCompany $company,
         TallyVoucher $voucher,
         string $template = 'classic',
@@ -137,19 +137,28 @@ class PdfRendererService
 
         $totalPaise = abs(PaiseFormatter::fromDecimal((string) $voucher->total_amount));
 
+        $taxablePaise = abs(PaiseFormatter::fromDecimal((string) $voucher->taxable_amount));
+
+        $totalTaxPaise = abs(PaiseFormatter::fromDecimal((string) $voucher->tax_amount));
+
+        $isNonGstDocument = $company->isNonGstBook()
+            && $totalTaxPaise === 0;
+
+        $documentTitle = $this->resolveInvoiceDocumentTitle($voucher, $isNonGstDocument, $resolvedLocale);
+
         $resolvedVpa = $upiVpa ?? (is_array($company->settings_json) ? ($company->settings_json['upi_vpa'] ?? null) : null);
 
         $upiData = $this->buildUpiQrData(
             is_string($resolvedVpa) ? $resolvedVpa : null,
             $company->name,
             $totalPaise,
-            'Invoice '.($voucher->voucher_number ?? (string) $voucher->id),
+            ($isNonGstDocument ? 'Bill ' : 'Invoice ').($voucher->voucher_number ?? (string) $voucher->id),
             $voucher->voucher_number
         );
 
-        $hsnRows = $this->summarizeInvoiceHsn($voucher);
+        $hsnRows = $isNonGstDocument ? [] : $this->summarizeInvoiceHsn($voucher);
 
-        $html = View::make($viewName, [
+        return View::make($viewName, [
             'company' => $company,
             'voucher' => $voucher,
             'lines' => $voucher->lines,
@@ -160,10 +169,27 @@ class PdfRendererService
             'locale' => $resolvedLocale,
             'isOptional' => (bool) $voucher->is_optional,
             'isCancelled' => (bool) $voucher->is_cancelled,
+            'isNonGstDocument' => $isNonGstDocument,
+            'documentTitle' => $documentTitle,
             'formattedTotal' => PaiseFormatter::formatInr($totalPaise),
-            'formattedTaxable' => PaiseFormatter::formatInr(abs(PaiseFormatter::fromDecimal((string) $voucher->taxable_amount))),
-            'formattedTax' => PaiseFormatter::formatInr(abs(PaiseFormatter::fromDecimal((string) $voucher->tax_amount))),
+            'formattedTaxable' => PaiseFormatter::formatInr($taxablePaise),
+            'formattedTax' => PaiseFormatter::formatInr($totalTaxPaise),
         ])->render();
+    }
+
+    /**
+     * Render a branded GST invoice or Non-GST bill PDF with optional dynamic NPCI UPI QR.
+     */
+    public function renderInvoicePdf(
+        TallyCompany $company,
+        TallyVoucher $voucher,
+        string $template = 'classic',
+        string $locale = 'en',
+        ?string $upiVpa = null,
+    ): string {
+        $resolvedLocale = TallyLocale::normalize($locale);
+
+        $html = $this->renderInvoiceHtml($company, $voucher, $template, $resolvedLocale, $upiVpa);
 
         return $this->renderHtmlToPdf($html, $resolvedLocale);
     }
@@ -481,6 +507,13 @@ class PdfRendererService
 
         $totalPaise = abs(PaiseFormatter::fromDecimal((string) $voucher->total_amount));
 
+        $totalTaxPaise = abs(PaiseFormatter::fromDecimal((string) $voucher->tax_amount));
+
+        $isNonGstDocument = $company->isNonGstBook()
+            && $totalTaxPaise === 0;
+
+        $documentTitle = $this->resolveInvoiceDocumentTitle($voucher, $isNonGstDocument, $resolvedLocale);
+
         $resolvedVpa = $upiVpa ?? (is_array($company->settings_json) ? ($company->settings_json['upi_vpa'] ?? null) : null);
 
         $upiData = $this->buildUpiQrData(
@@ -500,6 +533,8 @@ class PdfRendererService
             'upiQrDataUri' => $upiData['qr_data_uri'],
             'formattedTotal' => PaiseFormatter::formatInr($totalPaise),
             'locale' => $resolvedLocale,
+            'isNonGstDocument' => $isNonGstDocument,
+            'documentTitle' => $documentTitle,
         ])->render();
     }
 
@@ -519,6 +554,30 @@ class PdfRendererService
             ->setOption('defaultFont', 'DejaVu Sans')
             ->setOption('isHtml5ParserEnabled', true)
             ->output();
+    }
+
+    /**
+     * Resolve the localized document title for GST invoices versus Non-GST bills and estimates.
+     */
+    protected function resolveInvoiceDocumentTitle(
+        TallyVoucher $voucher,
+        bool $isNonGstDocument,
+        string $locale,
+    ): string {
+        if ($isNonGstDocument) {
+            return tally_t('tally_sync::app.books.pdf-non-gst-title', [], $locale);
+        }
+
+        $voucherType = trim((string) $voucher->voucher_type);
+
+        if (
+            $voucher->voucher_type_parent === 'sales'
+            || strcasecmp($voucherType, 'sales') === 0
+        ) {
+            return tally_t('tally_sync::app.books.pdf-gst-title', [], $locale);
+        }
+
+        return $voucherType !== '' ? $voucherType : tally_t('tally_sync::app.books.pdf-gst-title', [], $locale);
     }
 
     /**

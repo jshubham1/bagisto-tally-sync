@@ -173,6 +173,10 @@ abstract class TallyAdminController extends Controller
             'freshness' => $this->computeFreshness($company),
             'activeHub' => $activeHub,
             'companyAccess' => $resolvedAccess instanceof TallyCompanyUserAccess ? $resolvedAccess : null,
+            'bookMode' => $company?->bookMode() ?? 'gst',
+            'isNonGstBook' => (bool) ($company?->isNonGstBook() ?? false),
+            'sourcePort' => $company?->sourcePort(),
+            'sourceLabel' => $company?->sourceLabel(),
         ];
     }
 

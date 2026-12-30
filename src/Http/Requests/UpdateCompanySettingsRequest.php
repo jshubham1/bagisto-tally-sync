@@ -37,6 +37,7 @@ class UpdateCompanySettingsRequest extends FormRequest
             'auto_sync_stock' => ['sometimes', 'boolean'],
             'auto_sync_hsn_gst' => ['sometimes', 'boolean'],
             'auto_sync_price' => ['sometimes', 'boolean'],
+            'book_mode' => ['nullable', 'string', Rule::in(['auto', 'gst', 'non_gst'])],
             'upi_vpa' => ['nullable', 'string', 'max:120'],
             'default_sales_ledger_guid' => ['nullable', 'string', 'max:64'],
             'default_purchase_ledger_guid' => ['nullable', 'string', 'max:64'],
@@ -61,6 +62,7 @@ class UpdateCompanySettingsRequest extends FormRequest
     {
         $this->merge([
             'min_writable_date' => InputNormalizer::nullableDate($this->input('min_writable_date')),
+            'book_mode' => InputNormalizer::nullableString($this->input('book_mode'), 16),
             'upi_vpa' => InputNormalizer::nullableString($this->input('upi_vpa'), 120),
             'default_sales_ledger_guid' => InputNormalizer::nullableString($this->input('default_sales_ledger_guid'), 64),
             'default_purchase_ledger_guid' => InputNormalizer::nullableString($this->input('default_purchase_ledger_guid'), 64),

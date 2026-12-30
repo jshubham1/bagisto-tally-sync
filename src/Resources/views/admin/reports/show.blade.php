@@ -8,6 +8,15 @@
         'pageSubtitle' => $period['fy_label'].' ('.$period['from'].' to '.$period['to'].')',
     ])
 
+    @if ($reportType === 'gst_summary' && ! empty($isNonGstBook))
+        <div class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-4 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200">
+            <span class="inline-flex rounded bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                @tallyLang('tally_sync::app.books.non-gst-short')
+            </span>
+            <span>@tallyLang('tally_sync::app.books.reports-gst-non-gst-note')</span>
+        </div>
+    @endif
+
     <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
         <a
             href="{{ route('admin.tally_sync.reports.index') }}"

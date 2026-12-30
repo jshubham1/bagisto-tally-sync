@@ -65,6 +65,27 @@ return [
         'company-switched' => 'Active Tally company switched.',
     ],
 
+    'books' => [
+        'gst-label' => 'GST Books',
+        'non-gst-label' => 'Non-GST Books',
+        'gst-badge' => 'GST Books',
+        'non-gst-badge' => 'Non-GST Books',
+        'gst-short' => 'GST',
+        'non-gst-short' => 'Non-GST',
+        'port' => 'Port :port',
+        'non-gst-banner' => 'Non-GST Books Active — Bills and PDFs post cleanly without GST tax legs.',
+        'composer-non-gst-notice' => 'Non-GST Mode — Bills post cleanly without GST tax legs (0% default).',
+        'pdf-gst-title' => 'Tax Invoice',
+        'pdf-non-gst-title' => 'Bill / Estimate',
+        'book-type-label' => 'Book Type (GST / Non-GST)',
+        'book-type-auto' => 'Auto-detect from GSTIN',
+        'book-type-gst' => 'GST Books (Tax Invoices)',
+        'book-type-non-gst' => 'Non-GST Books (Simple Bills)',
+        'reports-gst-non-gst-note' => 'GST Returns apply to GST Books',
+        'connected-port' => 'Tally XML Port',
+        'linked-companies' => 'Linked Tally Books',
+    ],
+
     'common' => [
         'apply' => 'Apply',
         'reset' => 'Reset',

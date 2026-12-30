@@ -13,6 +13,7 @@
     @else
         <v-opentally-voucher-composer
             :company-id="{{ (int) $activeCompany->id }}"
+            :is-non-gst-book="{{ ! empty($isNonGstBook) ? 'true' : 'false' }}"
             initial-type="{{ $selectedType }}"
             default-date="{{ $defaultDate }}"
             preview-url="{{ route('admin.tally_sync.vouchers.preview') }}"
@@ -36,6 +37,16 @@
         >
             <div class="grid grid-cols-1 gap-5 lg:grid-cols-3">
                 <div class="box-shadow min-w-0 rounded-xl bg-white p-4 dark:bg-gray-900 sm:p-5 lg:col-span-2">
+                    <div
+                        v-if="isNonGstBook"
+                        class="mb-4 flex flex-wrap items-center gap-2 rounded-xl border border-amber-300 bg-amber-50 px-3.5 py-2.5 text-xs font-semibold text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200"
+                    >
+                        <span class="inline-flex rounded bg-amber-500 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                            @tallyLang('tally_sync::app.books.non-gst-short')
+                        </span>
+                        <span>@tallyLang('tally_sync::app.books.composer-non-gst-notice')</span>
+                    </div>
+
                     <div class="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div class="min-w-0">
                             <label class="mb-1 block text-xs font-bold text-gray-700 dark:text-gray-200">Entry Type</label>
@@ -320,11 +331,13 @@
                                 </select>
                             </div>
                             <div class="min-w-0">
-                                <label class="mb-1 block text-xs font-bold text-gray-700 dark:text-gray-200">Party GSTIN</label>
+                                <label class="mb-1 block text-xs font-bold text-gray-700 dark:text-gray-200">
+                                    Party GSTIN <span v-if="isNonGstBook" class="font-normal text-gray-400">(Optional)</span>
+                                </label>
                                 <input
                                     type="text"
                                     v-model="form.party_gstin"
-                                    placeholder="URP or 15-char GSTIN"
+                                    :placeholder="isNonGstBook ? 'Optional in Non-GST books' : 'URP or 15-char GSTIN'"
                                     class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 font-mono text-base uppercase dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                                 />
                             </div>
@@ -411,7 +424,7 @@
                                         @tallyLang('tally_sync::app.vouchers.inventory-lines')
                                     </h3>
                                     <p class="text-[11px] text-gray-500 dark:text-gray-400">
-                                        @{{ isStockJournal ? 'Add at least one Outward (source) and one Inward (destination) row for godown transfer or adjustment.' : 'Leave Dr/Cr rows empty to auto-generate GST accounting legs from these item lines.' }}
+                                        @{{ isStockJournal ? 'Add at least one Outward (source) and one Inward (destination) row for godown transfer or adjustment.' : (isNonGstBook ? 'Leave Dr/Cr rows empty to auto-generate balanced Non-GST accounting legs without tax.' : 'Leave Dr/Cr rows empty to auto-generate GST accounting legs from these item lines.') }}
                                     </p>
                                 </div>
                                 <button
@@ -501,17 +514,21 @@
                                         </div>
 
                                         <div v-if="! isStockJournal" class="min-w-0 lg:col-span-3">
-                                            <label class="mb-1 block text-[10px] font-bold uppercase text-gray-500">HSN Code</label>
+                                            <label class="mb-1 block text-[10px] font-bold uppercase text-gray-500">
+                                                @{{ isNonGstBook ? 'HSN (Optional)' : 'HSN Code' }}
+                                            </label>
                                             <input
                                                 type="text"
                                                 v-model="line.hsn_code"
-                                                placeholder="8302"
+                                                :placeholder="isNonGstBook ? 'Optional' : '8302'"
                                                 class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-2 font-mono text-base dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
                                             />
                                         </div>
 
                                         <div v-if="! isStockJournal" class="min-w-0 lg:col-span-2">
-                                            <label class="mb-1 block text-[10px] font-bold uppercase text-gray-500">GST %</label>
+                                            <label class="mb-1 block text-[10px] font-bold uppercase text-gray-500">
+                                                @{{ isNonGstBook ? 'GST % (0)' : 'GST %' }}
+                                            </label>
                                             <input
                                                 type="number"
                                                 step="0.01"
@@ -543,8 +560,8 @@
                                 <div v-if="form.lines.length > 0" class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-3 py-2 text-xs font-bold dark:bg-gray-900">
                                     <span>Items Summary (@{{ form.lines.length }} lines)</span>
                                     <div class="flex flex-wrap items-center gap-3 font-mono">
-                                        <span>Taxable: ₹@{{ formatMoney(itemsTotals.taxable) }}</span>
-                                        <span v-if="! isStockJournal">GST: ₹@{{ formatMoney(itemsTotals.tax) }}</span>
+                                        <span>@{{ isNonGstBook ? 'Subtotal' : 'Taxable' }}: ₹@{{ formatMoney(itemsTotals.taxable) }}</span>
+                                        <span v-if="! isStockJournal && (! isNonGstBook || itemsTotals.tax > 0)">GST: ₹@{{ formatMoney(itemsTotals.tax) }}</span>
                                         <span class="text-blue-700 dark:text-blue-400">Grand Total: ₹@{{ formatMoney(itemsTotals.grand) }}</span>
                                     </div>
                                 </div>
@@ -841,6 +858,7 @@
 
                 props: {
                     companyId: { type: Number, required: true },
+                    isNonGstBook: { type: Boolean, default: false },
                     initialType: { type: String, default: 'sales' },
                     defaultDate: { type: String, required: true },
                     previewUrl: { type: String, required: true },
@@ -889,7 +907,7 @@
                             narration: '',
                             master_name: '',
                             parent_group: '',
-                            gst_registration_type: 'Regular',
+                            gst_registration_type: this.isNonGstBook ? 'Unregistered' : 'Regular',
                             pincode: '',
                             mobile: '',
                             email: '',
@@ -900,9 +918,9 @@
                             base_unit: 'NOS',
                             part_no: '',
                             hsn_code: '',
-                            gst_rate: 18,
+                            gst_rate: this.isNonGstBook ? 0 : 18,
                             gst_type_of_supply: 'Goods',
-                            taxability: 'Taxable',
+                            taxability: this.isNonGstBook ? 'Exempt' : 'Taxable',
                             opening_qty: 0,
                             opening_rate: 0,
                             lines: initialLines,
@@ -1042,7 +1060,7 @@
                             line.stock_item_name = match.name;
                             line.unit = match.base_unit || 'NOS';
                             line.hsn_code = match.hsn_code || '';
-                            line.gst_rate = Number(match.gst_rate || 0);
+                            line.gst_rate = this.isNonGstBook ? 0 : Number(match.gst_rate || 0);
 
                             const defaultRate = Number(match.standard_price || match.closing_rate || 0);
 
@@ -1063,7 +1081,7 @@
                             rate: 0,
                             discount_pct: 0,
                             hsn_code: '',
-                            gst_rate: this.isStockJournal ? 0 : 18,
+                            gst_rate: (this.isStockJournal || this.isNonGstBook) ? 0 : 18,
                         });
                     },
 

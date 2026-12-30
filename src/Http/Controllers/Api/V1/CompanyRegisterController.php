@@ -82,6 +82,32 @@ class CompanyRegisterController extends Controller
 
             $resolved = $this->companyRepository->findByIdentityHash($identityHash);
 
+            $settings = is_array($resolved->settings_json) ? $resolved->settings_json : [];
+
+            $settingsChanged = false;
+
+            if (
+                array_key_exists('source_port', $validated)
+                && $validated['source_port'] !== null
+            ) {
+                $settings['source_port'] = (int) $validated['source_port'];
+                $settingsChanged = true;
+            }
+
+            if (
+                array_key_exists('source_label', $validated)
+                && $validated['source_label'] !== null
+            ) {
+                $settings['source_label'] = (string) $validated['source_label'];
+                $settingsChanged = true;
+            }
+
+            if ($settingsChanged) {
+                $resolved = $this->companyRepository->update([
+                    'settings_json' => $settings,
+                ], (int) $resolved->id);
+            }
+
             if ($agent->created_by_admin_id !== null) {
                 $this->accessRepository->seedOwnerAccess((int) $resolved->id, (int) $agent->created_by_admin_id);
             }
@@ -98,6 +124,9 @@ class CompanyRegisterController extends Controller
             'books_from' => $company->books_from?->format('Y-m-d'),
             'sync_enabled' => (bool) $company->sync_enabled,
             'is_sandbox' => (bool) $company->is_sandbox,
+            'book_mode' => $company->bookMode(),
+            'source_port' => $company->sourcePort(),
+            'source_label' => $company->sourceLabel(),
             'last_master_alter_id' => (int) $company->last_master_alter_id,
             'last_voucher_alter_id' => (int) $company->last_voucher_alter_id,
             'min_writable_date' => $company->min_writable_date?->format('Y-m-d'),

@@ -19,7 +19,7 @@
         </a>
 
         <div class="flex flex-wrap items-center gap-2">
-            @foreach (['tally_classic' => 'Classic PDF', 'modern_gst' => 'Modern GST PDF', 'simple' => 'Simple PDF'] as $tpl => $tplLabel)
+            @foreach (['tally_classic' => 'Classic PDF', 'modern_gst' => ! empty($isNonGstBook) ? 'Modern PDF' : 'Modern GST PDF', 'simple' => 'Simple PDF'] as $tpl => $tplLabel)
                 <a
                     href="{{ route('admin.tally_sync.vouchers.pdf', ['id' => $voucher->id, 'template' => $tpl, 'locale' => $uiLocale]) }}"
                     target="_blank"
@@ -43,12 +43,14 @@
             >
                 58mm Slip
             </a>
-            <a
-                href="{{ route('admin.tally_sync.vouchers.eway_json', $voucher->id) }}"
-                class="primary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
-            >
-                @tallyLang('tally_sync::app.vouchers.export-eway')
-            </a>
+            @if (empty($isNonGstBook))
+                <a
+                    href="{{ route('admin.tally_sync.vouchers.eway_json', $voucher->id) }}"
+                    class="primary-button inline-flex min-h-[44px] items-center text-xs! md:min-h-[38px]"
+                >
+                    @tallyLang('tally_sync::app.vouchers.export-eway')
+                </a>
+            @endif
         </div>
     </div>
 

@@ -141,6 +141,10 @@ class PairingController extends TallyAdminController
                 'name' => $company->name,
                 'company_number' => $company->company_number,
                 'is_sandbox' => (bool) $company->is_sandbox,
+                'book_mode' => $company->bookMode(),
+                'is_non_gst_book' => $company->isNonGstBook(),
+                'source_port' => $company->sourcePort(),
+                'source_label' => $company->sourceLabel(),
                 'last_master_alter_id' => (int) $company->last_master_alter_id,
                 'last_voucher_alter_id' => (int) $company->last_voucher_alter_id,
                 'last_synced_at' => $company->last_synced_at?->toIso8601String(),
@@ -307,6 +311,7 @@ class PairingController extends TallyAdminController
         $existingSettings = is_array($company->settings_json) ? $company->settings_json : [];
 
         $settingKeys = [
+            'book_mode',
             'upi_vpa',
             'default_sales_ledger_guid',
             'default_purchase_ledger_guid',

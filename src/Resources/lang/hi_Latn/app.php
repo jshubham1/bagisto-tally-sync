@@ -65,6 +65,27 @@ return [
         'company-switched' => 'Active Tally company badal di gayi hai.',
     ],
 
+    'books' => [
+        'gst-label' => 'Pakka (GST)',
+        'non-gst-label' => 'Kaccha (Non-GST)',
+        'gst-badge' => 'Pakka · GST',
+        'non-gst-badge' => 'Kaccha · Non-GST',
+        'gst-short' => 'Pakka',
+        'non-gst-short' => 'Kaccha',
+        'port' => 'Port :port',
+        'non-gst-banner' => 'Kaccha (Non-GST) Book Active — Bills aur PDFs bina GST tax ke banenge.',
+        'composer-non-gst-notice' => 'Kaccha (Non-GST) Mode — Bina GST tax ke simple bill banega.',
+        'pdf-gst-title' => 'Tax Invoice',
+        'pdf-non-gst-title' => 'Kaccha Bill / Estimate',
+        'book-type-label' => 'Book Type (Pakka / Kaccha)',
+        'book-type-auto' => 'Auto (GSTIN se apne-aap)',
+        'book-type-gst' => 'Pakka (GST)',
+        'book-type-non-gst' => 'Kaccha (Non-GST)',
+        'reports-gst-non-gst-note' => 'Ye Kaccha (Non-GST) book hai — GSTR reports Pakka (GST) book mein dekhein',
+        'connected-port' => 'Tally XML Port',
+        'linked-companies' => 'Linked Tally Books (Pakka / Kaccha)',
+    ],
+
     'common' => [
         'apply' => 'Apply Karo',
         'reset' => 'Reset',

@@ -65,6 +65,27 @@ return [
         'company-switched' => 'सक्रिय टैली कंपनी बदल दी गई।',
     ],
 
+    'books' => [
+        'gst-label' => 'पक्का (GST)',
+        'non-gst-label' => 'कच्चा (Non-GST)',
+        'gst-badge' => 'पक्का · GST',
+        'non-gst-badge' => 'कच्चा · Non-GST',
+        'gst-short' => 'पक्का',
+        'non-gst-short' => 'कच्चा',
+        'port' => 'पोर्ट :port',
+        'non-gst-banner' => 'कच्चा (Non-GST) खाता सक्रिय — बिल एवं PDF बिना GST कर के बनेंगे।',
+        'composer-non-gst-notice' => 'कच्चा (Non-GST) मोड — बिना GST कर के सरल बिल बनेगा।',
+        'pdf-gst-title' => 'टैक्स इनवॉइस',
+        'pdf-non-gst-title' => 'बिल / एस्टीमेट',
+        'book-type-label' => 'खाता प्रकार (पक्का / कच्चा)',
+        'book-type-auto' => 'स्वतः पहचान (GSTIN से)',
+        'book-type-gst' => 'पक्का (GST)',
+        'book-type-non-gst' => 'कच्चा (Non-GST)',
+        'reports-gst-non-gst-note' => 'यह कच्चा (Non-GST) खाता है — GSTR रिपोर्ट पक्का (GST) खाते में देखें',
+        'connected-port' => 'टैली XML पोर्ट',
+        'linked-companies' => 'लिंक की गई टैली कंपनियाँ',
+    ],
+
     'common' => [
         'apply' => 'लागू करें',
         'reset' => 'रीसेट',

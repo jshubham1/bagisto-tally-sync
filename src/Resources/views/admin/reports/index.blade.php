@@ -94,13 +94,28 @@
                             @if ($canSee($item['cap']))
                                 @php
                                     $snapMeta = $item['snapshot'] ? ($snapshots[$item['slug']] ?? null) : null;
+                                    $isGstCardOnNonGstBook = $item['slug'] === 'gst_summary' && ! empty($isNonGstBook);
                                 @endphp
                                 <a
                                     href="{{ route('admin.tally_sync.reports.show', ['reportType' => $item['slug'], 'from' => $period['from'], 'to' => $period['to']]) }}"
-                                    class="flex min-h-[68px] flex-col justify-between rounded-xl border border-gray-200 p-3.5 transition-colors hover:border-blue-400 hover:bg-blue-50/40 dark:border-gray-800 dark:hover:border-blue-700 dark:hover:bg-gray-800/70"
+                                    class="flex min-h-[68px] flex-col justify-between rounded-xl border p-3.5 transition-colors {{ $isGstCardOnNonGstBook ? 'border-amber-300 bg-amber-50 hover:bg-amber-100 dark:border-amber-700 dark:bg-amber-950/40 dark:hover:bg-gray-800' : 'border-gray-200 hover:border-blue-400 hover:bg-blue-50/40 dark:border-gray-800 dark:hover:border-blue-700 dark:hover:bg-gray-800/70' }}"
                                 >
-                                    <div class="text-xs font-bold text-gray-900 dark:text-white">
-                                        @tallyLang($item['label'])
+                                    <div>
+                                        <div class="flex flex-wrap items-center justify-between gap-1.5">
+                                            <div class="text-xs font-bold text-gray-900 dark:text-white">
+                                                @tallyLang($item['label'])
+                                            </div>
+                                            @if ($isGstCardOnNonGstBook)
+                                                <span class="inline-flex rounded bg-amber-500 px-1.5 py-0.5 text-[10px] font-extrabold uppercase tracking-wider text-white">
+                                                    @tallyLang('tally_sync::app.books.non-gst-short')
+                                                </span>
+                                            @endif
+                                        </div>
+                                        @if ($isGstCardOnNonGstBook)
+                                            <p class="mt-1.5 text-[11px] font-semibold text-amber-900 dark:text-amber-200">
+                                                @tallyLang('tally_sync::app.books.reports-gst-non-gst-note')
+                                            </p>
+                                        @endif
                                     </div>
                                     <div class="mt-2 flex items-center justify-between text-[11px] text-gray-500">
                                         @if ($item['snapshot'])

@@ -108,6 +108,17 @@
                 @forelse ($agents as $agent)
                     @php
                         $diag = is_array($agent->diagnostics_json) ? $agent->diagnostics_json : [];
+                        $agentCompanies = $accessibleCompanies->filter(static fn ($co): bool => (int) $co->tally_agent_id === (int) $agent->id)->values();
+                        $agentPorts = $agentCompanies
+                            ->map(static fn ($co): ?int => $co->sourcePort())
+                            ->filter()
+                            ->unique()
+                            ->sort()
+                            ->values()
+                            ->all();
+                        $portDisplay = $agentPorts !== []
+                            ? implode(', ', array_map(static fn (int $p): string => tally_t('tally_sync::app.books.port', ['port' => $p]), $agentPorts))
+                            : (($diag['port_ok'] ?? false) ? 'OK' : 'CHECK');
                     @endphp
                     <div class="rounded-xl border border-gray-200 p-3 dark:border-gray-800">
                         <div class="flex flex-wrap items-center justify-between gap-2">
@@ -137,14 +148,36 @@
                                 <div class="font-bold">{{ ($diag['tally_running'] ?? false) ? 'OK' : 'IDLE' }}</div>
                             </div>
                             <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-800">
-                                <div class="text-gray-500">@tallyLang('tally_sync::app.setup.diag-port')</div>
-                                <div class="font-bold">{{ ($diag['port_ok'] ?? false) ? 'OK' : 'CHECK' }}</div>
+                                <div class="text-gray-500">@tallyLang('tally_sync::app.books.connected-port')</div>
+                                <div class="font-mono font-bold">{{ $portDisplay }}</div>
                             </div>
                             <div class="rounded-lg bg-gray-50 p-2 dark:bg-gray-800">
                                 <div class="text-gray-500">@tallyLang('tally_sync::app.setup.diag-company')</div>
                                 <div class="font-bold">{{ ($diag['company_loaded'] ?? false) ? 'LOADED' : 'WAIT' }}</div>
                             </div>
                         </div>
+
+                        @if ($agentCompanies->isNotEmpty())
+                            <div class="mt-2.5 flex flex-wrap items-center gap-1.5">
+                                @foreach ($agentCompanies as $agentCo)
+                                    @php
+                                        $coNonGst = $agentCo->isNonGstBook();
+                                        $coPort = $agentCo->sourcePort();
+                                        $coLabel = $agentCo->sourceLabel();
+                                    @endphp
+                                    <span class="inline-flex flex-wrap items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold {{ $coNonGst ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200' : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200' }}">
+                                        <span class="font-bold">{{ $agentCo->name }}</span>
+                                        <span>&middot; {{ $coNonGst ? tally_t('tally_sync::app.books.non-gst-badge') : tally_t('tally_sync::app.books.gst-badge') }}</span>
+                                        @if ($coPort)
+                                            <span class="font-mono">&middot; @tallyLang('tally_sync::app.books.port', ['port' => $coPort])</span>
+                                        @endif
+                                        @if ($coLabel)
+                                            <span class="opacity-75">({{ $coLabel }})</span>
+                                        @endif
+                                    </span>
+                                @endforeach
+                            </div>
+                        @endif
 
                         @if ($isSuperAdmin)
                             <div class="mt-3 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-2.5 dark:border-gray-800">
@@ -180,15 +213,38 @@
             <input type="hidden" name="company_id" value="{{ $activeCompany->id }}" />
 
             <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h2 class="text-sm font-bold text-gray-900 dark:text-white">
-                    3. @tallyLang('tally_sync::app.setup.power-settings') ({{ $activeCompany->name }})
-                </h2>
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2 class="text-sm font-bold text-gray-900 dark:text-white">
+                        3. @tallyLang('tally_sync::app.setup.power-settings') ({{ $activeCompany->name }})
+                    </h2>
+                    <span class="inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-bold {{ ! empty($isNonGstBook) ? 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-700 dark:bg-amber-950/60 dark:text-amber-200' : 'border-emerald-200 bg-emerald-50 text-emerald-800 dark:border-emerald-900/60 dark:bg-emerald-950/50 dark:text-emerald-200' }}">
+                        @if (! empty($isNonGstBook))
+                            @tallyLang('tally_sync::app.books.non-gst-badge')
+                        @else
+                            @tallyLang('tally_sync::app.books.gst-badge')
+                        @endif
+                        @if (! empty($sourcePort))
+                            <span class="font-mono">&middot; @tallyLang('tally_sync::app.books.port', ['port' => $sourcePort])</span>
+                        @endif
+                    </span>
+                </div>
                 <button type="submit" class="primary-button min-h-[44px] text-xs! md:min-h-[38px]">
                     @tallyLang('tally_sync::app.common.save')
                 </button>
             </div>
 
-            <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div class="mb-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-5">
+                <div class="min-w-0">
+                    <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">@tallyLang('tally_sync::app.books.book-type-label')</label>
+                    <select
+                        name="book_mode"
+                        class="min-h-[44px] w-full min-w-0 max-w-full rounded-lg border border-gray-300 bg-white px-3 text-base font-semibold dark:border-gray-700 dark:bg-gray-950 dark:text-gray-100 md:min-h-[38px] md:text-xs"
+                    >
+                        <option value="auto" @selected(($companySettings['book_mode'] ?? 'auto') === 'auto')>@tallyLang('tally_sync::app.books.book-type-auto')</option>
+                        <option value="gst" @selected(($companySettings['book_mode'] ?? 'auto') === 'gst')>@tallyLang('tally_sync::app.books.book-type-gst')</option>
+                        <option value="non_gst" @selected(($companySettings['book_mode'] ?? 'auto') === 'non_gst')>@tallyLang('tally_sync::app.books.book-type-non-gst')</option>
+                    </select>
+                </div>
                 <div class="min-w-0">
                     <label class="mb-1 block text-[11px] font-bold uppercase text-gray-500">Min Writable Date (GST Lock)</label>
                     <input

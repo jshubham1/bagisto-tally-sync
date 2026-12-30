@@ -138,6 +138,7 @@ class SettingsController extends TallyAdminController
         $existingSettings = is_array($company->settings_json) ? $company->settings_json : [];
 
         foreach ([
+            'book_mode',
             'upi_vpa',
             'default_sales_ledger_guid',
             'default_purchase_ledger_guid',
