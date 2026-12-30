@@ -97,7 +97,13 @@ class QuotationController extends TallyAdminController
             $company
             && is_numeric($request->input('edit'))
         ) {
-            $editingQuotation = $quotations->firstWhere('id', (int) $request->input('edit'));
+            $editId = (int) $request->input('edit');
+
+            $editingQuotation = $quotations->firstWhere('id', $editId)
+                ?? $this->quotationRepository->getModel()->newQuery()
+                    ->where('tally_company_id', $company->id)
+                    ->where('id', $editId)
+                    ->first();
         }
 
         return view('tally_sync::admin.quotations.index', array_merge($chrome, [
@@ -349,10 +355,22 @@ class QuotationController extends TallyAdminController
 
             $status = (string) ($delivery['status'] ?? 'sent');
 
-            $providerRef = isset($delivery['provider_ref']) ? (string) $delivery['provider_ref'] : null;
+            $providerRef = isset($delivery['provider_ref'])
+                ? mb_substr((string) $delivery['provider_ref'], 0, 128)
+                : null;
 
             $errorCode = isset($delivery['error_code']) ? (string) $delivery['error_code'] : null;
+
+            if (
+                isset($delivery['wa_me_url'])
+                && is_string($delivery['wa_me_url'])
+                && $delivery['wa_me_url'] !== ''
+            ) {
+                $waMeUrl = $delivery['wa_me_url'];
+            }
         }
+
+        $isDelivered = in_array($status, ['sent', 'clicked'], true);
 
         $this->communicationLogRepository->create([
             'tally_company_id' => (int) $company->id,
@@ -368,10 +386,10 @@ class QuotationController extends TallyAdminController
             'provider_ref' => $providerRef,
             'error_code' => $errorCode,
             'sent_by_admin_id' => (int) auth()->guard('admin')->id(),
-            'sent_at' => $status === 'failed' ? null : now(),
+            'sent_at' => $isDelivered ? now() : null,
         ]);
 
-        if ($status !== 'failed') {
+        if ($isDelivered) {
             $quotation = $this->quotationService->markSent($quotation);
         }
 

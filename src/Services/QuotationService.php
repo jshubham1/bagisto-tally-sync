@@ -47,28 +47,38 @@ class QuotationService
 
         $computed = $this->normalizeAndComputeItems(is_array($data['items'] ?? null) ? $data['items'] : []);
 
-        $quoteNumber = InputNormalizer::nullableString($data['quote_number'] ?? null, 64)
-            ?? $this->generateNextQuoteNumber((int) $company->id, $quoteDate);
+        $explicitQuoteNumber = InputNormalizer::nullableString($data['quote_number'] ?? null, 64);
 
-        $quotation = $this->quotationRepository->create([
-            'tally_company_id' => (int) $company->id,
-            'quote_number' => $quoteNumber,
-            'quote_date' => $quoteDate,
-            'valid_until' => InputNormalizer::nullableDate($data['valid_until'] ?? null),
-            'party_ledger_guid' => InputNormalizer::nullableString($data['party_ledger_guid'] ?? null, 64),
-            'party_name' => mb_substr(trim((string) ($data['party_name'] ?? '')), 0, 255),
-            'party_mobile' => InputNormalizer::nullableString($data['party_mobile'] ?? null, 32),
-            'party_gstin' => $partyGstin,
-            'status' => 'draft',
-            'taxable_amount' => PaiseFormatter::toDecimal($computed['taxable_paise']),
-            'tax_amount' => PaiseFormatter::toDecimal($computed['tax_paise']),
-            'total_amount' => PaiseFormatter::toDecimal($computed['total_paise']),
-            'items_json' => $computed['items'],
-            'terms_text' => InputNormalizer::nullableString($data['terms_text'] ?? null),
-            'created_by_admin_id' => $createdByAdminId,
-        ]);
+        return DB::transaction(function () use (
+            $company,
+            $data,
+            $partyGstin,
+            $quoteDate,
+            $computed,
+            $explicitQuoteNumber,
+            $createdByAdminId
+        ): TallyQuotation {
+            $quoteNumber = $explicitQuoteNumber
+                ?? $this->generateNextQuoteNumber((int) $company->id, $quoteDate);
 
-        return $quotation;
+            return $this->quotationRepository->create([
+                'tally_company_id' => (int) $company->id,
+                'quote_number' => $quoteNumber,
+                'quote_date' => $quoteDate,
+                'valid_until' => InputNormalizer::nullableDate($data['valid_until'] ?? null),
+                'party_ledger_guid' => InputNormalizer::nullableString($data['party_ledger_guid'] ?? null, 64),
+                'party_name' => mb_substr(trim((string) ($data['party_name'] ?? '')), 0, 255),
+                'party_mobile' => InputNormalizer::nullableString($data['party_mobile'] ?? null, 32),
+                'party_gstin' => $partyGstin,
+                'status' => 'draft',
+                'taxable_amount' => PaiseFormatter::toDecimal($computed['taxable_paise']),
+                'tax_amount' => PaiseFormatter::toDecimal($computed['tax_paise']),
+                'total_amount' => PaiseFormatter::toDecimal($computed['total_paise']),
+                'items_json' => $computed['items'],
+                'terms_text' => InputNormalizer::nullableString($data['terms_text'] ?? null),
+                'created_by_admin_id' => $createdByAdminId,
+            ]);
+        });
     }
 
     /**
@@ -417,19 +427,56 @@ class QuotationService
     }
 
     /**
-     * Generate a sequential monthly quotation number scoped to the company.
+     * Generate a concurrency-safe sequential monthly quotation number scoped to the company.
      */
     protected function generateNextQuoteNumber(int $companyId, string $quoteDate): string
     {
+        DB::table('tally_companies')
+            ->where('id', $companyId)
+            ->lockForUpdate()
+            ->first(['id']);
+
         $prefix = 'QT-'.str_replace('-', '', substr($quoteDate, 0, 7)).'-';
 
-        $count = $this->quotationRepository
+        $prefixLength = strlen($prefix);
+
+        $existingNumbers = $this->quotationRepository
             ->getModel()
             ->newQuery()
             ->where('tally_company_id', $companyId)
             ->where('quote_number', db_grammar()->caseInsensitiveLike(), $prefix.'%')
-            ->count();
+            ->pluck('quote_number')
+            ->all();
 
-        return $prefix.str_pad((string) ($count + 1), 4, '0', STR_PAD_LEFT);
+        $maxSequence = 0;
+
+        $existingLookup = [];
+
+        foreach ($existingNumbers as $existingNumber) {
+            $normalized = strtoupper(trim((string) $existingNumber));
+
+            if ($normalized === '') {
+                continue;
+            }
+
+            $existingLookup[$normalized] = true;
+
+            $suffix = substr($normalized, $prefixLength);
+
+            if (ctype_digit($suffix)) {
+                $maxSequence = max($maxSequence, (int) $suffix);
+            }
+        }
+
+        $nextSequence = $maxSequence + 1;
+
+        $candidate = $prefix.str_pad((string) $nextSequence, 4, '0', STR_PAD_LEFT);
+
+        while (isset($existingLookup[strtoupper($candidate)])) {
+            $nextSequence++;
+            $candidate = $prefix.str_pad((string) $nextSequence, 4, '0', STR_PAD_LEFT);
+        }
+
+        return $candidate;
     }
 }
