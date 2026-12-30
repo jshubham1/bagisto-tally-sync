@@ -352,9 +352,10 @@ class PdfRendererService
      * Normalize any Tally XML snapshot or SQL mirror report dataset into clean renderable tables.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $options
      * @return array<string, mixed>
      */
-    public function normalizeReportTables(string $reportType, array $data): array
+    public function normalizeReportTables(string $reportType, array $data, array $options = []): array
     {
         $title = self::REPORT_TITLES[$reportType] ?? ucwords(str_replace('_', ' ', $reportType));
 
@@ -363,7 +364,7 @@ class PdfRendererService
         $metadata = [];
 
         if ($mode === 'day_book') {
-            return $this->normalizeDayBook($title, $data);
+            return $this->normalizeDayBook($title, $data, $options);
         }
 
         if ($mode === 'cash_bank') {
@@ -379,7 +380,7 @@ class PdfRendererService
         }
 
         if ($mode === 'gst_summary') {
-            return $this->normalizeGstSummary($title, $data);
+            return $this->normalizeGstSummary($title, $data, $options);
         }
 
         if ($mode === 'monthly_business_report') {
@@ -1373,15 +1374,16 @@ class PdfRendererService
      * Normalize Day Book SQL mirror rows into a structured table.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $options
      * @return array<string, mixed>
      */
-    protected function normalizeDayBook(string $title, array $data): array
+    protected function normalizeDayBook(string $title, array $data, array $options = []): array
     {
         $rows = is_array($data['rows'] ?? null) ? $data['rows'] : [];
 
         $tableRows = [];
 
-        $totalPaise = 0;
+        $computedTotalPaise = 0;
 
         foreach ($rows as $row) {
             $r = (array) $row;
@@ -1393,7 +1395,7 @@ class PdfRendererService
                 : PaiseFormatter::formatInrDecimal((string) $amountRaw);
 
             if ($amountRaw !== null) {
-                $totalPaise += abs(PaiseFormatter::fromDecimal((string) $amountRaw));
+                $computedTotalPaise += abs(PaiseFormatter::fromDecimal((string) $amountRaw));
             }
 
             $status = ! empty($r['is_cancelled'])
@@ -1414,29 +1416,50 @@ class PdfRendererService
             ];
         }
 
+        $totalEntries = (int) ($data['total_count'] ?? count($tableRows));
+
+        $totalPaise = isset($data['total_value_paise'])
+            ? (int) $data['total_value_paise']
+            : $computedTotalPaise;
+
+        $section = [
+            'title' => 'Chronological Voucher Register',
+            'columns' => [
+                ['label' => 'Date', 'align' => 'left'],
+                ['label' => 'Voucher No', 'align' => 'left'],
+                ['label' => 'Type', 'align' => 'left'],
+                ['label' => 'Party', 'align' => 'left'],
+                ['label' => 'Status', 'align' => 'left'],
+                ['label' => 'Amount', 'align' => 'right'],
+            ],
+            'rows' => $tableRows,
+            'footer' => ['Total', '', '', '', '', PaiseFormatter::formatInr($totalPaise)],
+        ];
+
+        if ($totalEntries > count($tableRows)) {
+            $section['notice'] = [
+                'message' => tally_t('tally_sync::app.reports.showing-latest-rows', [
+                    'shown' => number_format(count($tableRows)),
+                    'total' => number_format($totalEntries),
+                ]),
+                'export_url' => $options['export_urls']['csv'] ?? null,
+                'export_label' => tally_t('tally_sync::app.common.export-csv'),
+                'show_all_url' => $options['show_all_url'] ?? null,
+                'show_all_label' => tally_t('tally_sync::app.reports.show-all-rows', [
+                    'total' => number_format($totalEntries),
+                ]),
+            ];
+        }
+
         return [
             'title' => $title,
             'layout' => 'table',
             'metadata' => [],
             'summary_cards' => [
-                ['label' => 'Total Entries', 'value' => (string) count($tableRows)],
+                ['label' => 'Total Entries', 'value' => number_format($totalEntries)],
                 ['label' => 'Total Value', 'value' => PaiseFormatter::formatInr($totalPaise)],
             ],
-            'sections' => [
-                [
-                    'title' => 'Chronological Voucher Register',
-                    'columns' => [
-                        ['label' => 'Date', 'align' => 'left'],
-                        ['label' => 'Voucher No', 'align' => 'left'],
-                        ['label' => 'Type', 'align' => 'left'],
-                        ['label' => 'Party', 'align' => 'left'],
-                        ['label' => 'Status', 'align' => 'left'],
-                        ['label' => 'Amount', 'align' => 'right'],
-                    ],
-                    'rows' => $tableRows,
-                    'footer' => ['Total', '', '', '', '', PaiseFormatter::formatInr($totalPaise)],
-                ],
-            ],
+            'sections' => [$section],
         ];
     }
 
@@ -1633,9 +1656,10 @@ class PdfRendererService
      * Normalize GSTR-1, GSTR-2, GSTR-3B, and HSN Summary into clean compliance tables.
      *
      * @param  array<string, mixed>  $data
+     * @param  array<string, mixed>  $options
      * @return array<string, mixed>
      */
-    protected function normalizeGstSummary(string $title, array $data): array
+    protected function normalizeGstSummary(string $title, array $data, array $options = []): array
     {
         $gstr1 = is_array($data['gstr1'] ?? null) ? $data['gstr1'] : ['b2b' => [], 'b2c' => [], 'totals' => []];
 
@@ -1644,6 +1668,14 @@ class PdfRendererService
         $gstr3b = is_array($data['gstr3b'] ?? null) ? $data['gstr3b'] : [];
 
         $hsn = is_array($data['hsn_summary'] ?? null) ? $data['hsn_summary'] : [];
+
+        $invoiceLimit = isset($options['gst_invoice_limit'])
+            ? max(1, (int) $options['gst_invoice_limit'])
+            : null;
+
+        $hsnLimit = isset($options['gst_hsn_limit'])
+            ? max(1, (int) $options['gst_hsn_limit'])
+            : null;
 
         $gstr3bRows = [
             [
@@ -1678,13 +1710,29 @@ class PdfRendererService
             ],
         ];
 
-        $gstr1Rows = $this->buildGstInvoiceRows($gstr1);
+        $gstr1Slice = $this->buildGstInvoiceRows($gstr1, $invoiceLimit);
 
-        $gstr2Rows = $this->buildGstInvoiceRows($gstr2);
+        $gstr2Slice = $this->buildGstInvoiceRows($gstr2, $invoiceLimit);
+
+        $hsnTotalCount = count($hsn);
+
+        $hsnDisplaySource = $hsn;
+
+        $hsnTruncated = $hsnLimit !== null
+            && $hsnTotalCount > $hsnLimit;
+
+        if ($hsnTruncated) {
+            usort(
+                $hsnDisplaySource,
+                static fn (array $a, array $b): int => abs((int) ($b['taxable_paise'] ?? 0)) <=> abs((int) ($a['taxable_paise'] ?? 0))
+            );
+
+            $hsnDisplaySource = array_slice($hsnDisplaySource, 0, $hsnLimit);
+        }
 
         $hsnRows = [];
 
-        foreach ($hsn as $row) {
+        foreach ($hsnDisplaySource as $row) {
             $hsnRows[] = [
                 'cells' => [
                     (string) ($row['hsn_code'] ?? ''),
@@ -1712,6 +1760,78 @@ class PdfRendererService
             ['label' => 'Total', 'align' => 'right'],
         ];
 
+        $gstr1Section = [
+            'title' => 'GSTR-1 Outward Supplies (B2B & B2C)',
+            'columns' => $invoiceColumns,
+            'rows' => $gstr1Slice['rows'],
+        ];
+
+        if ($gstr1Slice['truncated']) {
+            $gstr1Section['notice'] = [
+                'message' => tally_t('tally_sync::app.reports.showing-latest-invoices', [
+                    'shown' => number_format($gstr1Slice['shown_count']),
+                    'total' => number_format($gstr1Slice['total_count']),
+                    'export' => 'GSTR-1 CSV',
+                ]),
+                'export_url' => $options['export_urls']['gstr1'] ?? null,
+                'export_label' => 'GSTR-1 CSV',
+                'show_all_url' => $options['show_all_url'] ?? null,
+                'show_all_label' => tally_t('tally_sync::app.reports.show-all-rows', [
+                    'total' => number_format($gstr1Slice['total_count']),
+                ]),
+            ];
+        }
+
+        $gstr2Section = [
+            'title' => 'GSTR-2 Inward Supplies (ITC)',
+            'columns' => $invoiceColumns,
+            'rows' => $gstr2Slice['rows'],
+        ];
+
+        if ($gstr2Slice['truncated']) {
+            $gstr2Section['notice'] = [
+                'message' => tally_t('tally_sync::app.reports.showing-latest-invoices', [
+                    'shown' => number_format($gstr2Slice['shown_count']),
+                    'total' => number_format($gstr2Slice['total_count']),
+                    'export' => 'GSTR-2 CSV',
+                ]),
+                'export_url' => $options['export_urls']['gstr2'] ?? null,
+                'export_label' => 'GSTR-2 CSV',
+                'show_all_url' => $options['show_all_url'] ?? null,
+                'show_all_label' => tally_t('tally_sync::app.reports.show-all-rows', [
+                    'total' => number_format($gstr2Slice['total_count']),
+                ]),
+            ];
+        }
+
+        $hsnSection = [
+            'title' => 'HSN / SAC Summary',
+            'columns' => [
+                ['label' => 'HSN', 'align' => 'left'],
+                ['label' => 'UQC', 'align' => 'left'],
+                ['label' => 'GST %', 'align' => 'right'],
+                ['label' => 'Total Qty', 'align' => 'right'],
+                ['label' => 'Taxable Value', 'align' => 'right'],
+                ['label' => 'Est. Tax', 'align' => 'right'],
+            ],
+            'rows' => $hsnRows,
+        ];
+
+        if ($hsnTruncated) {
+            $hsnSection['notice'] = [
+                'message' => tally_t('tally_sync::app.reports.showing-top-hsn', [
+                    'shown' => number_format(count($hsnRows)),
+                    'total' => number_format($hsnTotalCount),
+                ]),
+                'export_url' => $options['export_urls']['hsn'] ?? null,
+                'export_label' => 'HSN CSV',
+                'show_all_url' => $options['show_all_url'] ?? null,
+                'show_all_label' => tally_t('tally_sync::app.reports.show-all-rows', [
+                    'total' => number_format($hsnTotalCount),
+                ]),
+            ];
+        }
+
         return [
             'title' => $title,
             'layout' => 'table',
@@ -1720,7 +1840,7 @@ class PdfRendererService
                 ['label' => 'GSTR-1 Output Tax', 'value' => PaiseFormatter::formatInr((int) ($gstr1['totals']['tax_paise'] ?? 0))],
                 ['label' => 'GSTR-2 Input ITC', 'value' => PaiseFormatter::formatInr((int) ($gstr2['totals']['tax_paise'] ?? 0))],
                 ['label' => 'GSTR-3B Net Payable', 'value' => PaiseFormatter::formatInr((int) ($gstr3b['net_total_payable_paise'] ?? 0))],
-                ['label' => 'HSN Lines', 'value' => (string) count($hsnRows)],
+                ['label' => 'HSN Lines', 'value' => (string) $hsnTotalCount],
             ],
             'sections' => [
                 [
@@ -1739,28 +1859,9 @@ class PdfRendererService
                         PaiseFormatter::formatInr((int) ($gstr3b['net_total_payable_paise'] ?? 0)),
                     ],
                 ],
-                [
-                    'title' => 'GSTR-1 Outward Supplies (B2B & B2C)',
-                    'columns' => $invoiceColumns,
-                    'rows' => $gstr1Rows,
-                ],
-                [
-                    'title' => 'GSTR-2 Inward Supplies (ITC)',
-                    'columns' => $invoiceColumns,
-                    'rows' => $gstr2Rows,
-                ],
-                [
-                    'title' => 'HSN / SAC Summary',
-                    'columns' => [
-                        ['label' => 'HSN', 'align' => 'left'],
-                        ['label' => 'UQC', 'align' => 'left'],
-                        ['label' => 'GST %', 'align' => 'right'],
-                        ['label' => 'Total Qty', 'align' => 'right'],
-                        ['label' => 'Taxable Value', 'align' => 'right'],
-                        ['label' => 'Est. Tax', 'align' => 'right'],
-                    ],
-                    'rows' => $hsnRows,
-                ],
+                $gstr1Section,
+                $gstr2Section,
+                $hsnSection,
             ],
         ];
     }
@@ -2309,37 +2410,75 @@ class PdfRendererService
     }
 
     /**
-     * Build formatted invoice table rows for GSTR-1 or GSTR-2 sections.
+     * Build formatted invoice table rows for GSTR-1 or GSTR-2 sections with optional latest-N cap.
      *
      * @param  array<string, mixed>  $bucket
-     * @return array<int, array<string, mixed>>
+     * @return array{rows: array<int, array<string, mixed>>, total_count: int, shown_count: int, truncated: bool}
      */
-    protected function buildGstInvoiceRows(array $bucket): array
+    protected function buildGstInvoiceRows(array $bucket, ?int $limit = null): array
     {
-        $rows = [];
+        $entries = [];
 
         foreach (['b2b', 'b2c'] as $group) {
             foreach ((array) ($bucket[$group] ?? []) as $entry) {
-                $rows[] = [
-                    'cells' => [
-                        strtoupper($group),
-                        (string) ($entry['voucher_number'] ?? ''),
-                        (string) ($entry['voucher_date'] ?? ''),
-                        (string) ($entry['party_name'] ?? ''),
-                        (string) ($entry['party_gstin'] ?? 'URP'),
-                        PaiseFormatter::formatInr((int) ($entry['taxable_paise'] ?? 0)),
-                        PaiseFormatter::formatInr((int) ($entry['cgst_paise'] ?? 0)),
-                        PaiseFormatter::formatInr((int) ($entry['sgst_paise'] ?? 0)),
-                        PaiseFormatter::formatInr((int) ($entry['igst_paise'] ?? 0)),
-                        PaiseFormatter::formatInr((int) ($entry['total_paise'] ?? 0)),
-                    ],
-                    'indent' => 0,
-                    'is_total' => false,
+                $entries[] = [
+                    'group' => strtoupper($group),
+                    'entry' => $entry,
                 ];
             }
         }
 
-        return $rows;
+        $totalCount = count($entries);
+
+        $truncated = $limit !== null
+            && $totalCount > $limit;
+
+        if ($truncated) {
+            usort($entries, static function (array $a, array $b): int {
+                $dateCmp = strcmp(
+                    (string) ($b['entry']['voucher_date'] ?? ''),
+                    (string) ($a['entry']['voucher_date'] ?? '')
+                );
+
+                if ($dateCmp !== 0) {
+                    return $dateCmp;
+                }
+
+                return (int) ($b['entry']['voucher_id'] ?? 0) <=> (int) ($a['entry']['voucher_id'] ?? 0);
+            });
+
+            $entries = array_slice($entries, 0, $limit);
+        }
+
+        $rows = [];
+
+        foreach ($entries as $item) {
+            $entry = $item['entry'];
+
+            $rows[] = [
+                'cells' => [
+                    $item['group'],
+                    (string) ($entry['voucher_number'] ?? ''),
+                    (string) ($entry['voucher_date'] ?? ''),
+                    (string) ($entry['party_name'] ?? ''),
+                    (string) ($entry['party_gstin'] ?? 'URP'),
+                    PaiseFormatter::formatInr((int) ($entry['taxable_paise'] ?? 0)),
+                    PaiseFormatter::formatInr((int) ($entry['cgst_paise'] ?? 0)),
+                    PaiseFormatter::formatInr((int) ($entry['sgst_paise'] ?? 0)),
+                    PaiseFormatter::formatInr((int) ($entry['igst_paise'] ?? 0)),
+                    PaiseFormatter::formatInr((int) ($entry['total_paise'] ?? 0)),
+                ],
+                'indent' => 0,
+                'is_total' => false,
+            ];
+        }
+
+        return [
+            'rows' => $rows,
+            'total_count' => $totalCount,
+            'shown_count' => count($rows),
+            'truncated' => $truncated,
+        ];
     }
 
     /**

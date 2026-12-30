@@ -297,6 +297,10 @@ return [
         'axis-stock-group' => 'By Stock Group',
         'axis-month' => 'By Month',
         'axis-type' => 'By Voucher Type',
+        'showing-latest-invoices' => 'Showing latest :shown of :total invoices — download :export for the complete CA file.',
+        'showing-latest-rows' => 'Showing latest :shown of :total entries — download CSV for the complete report.',
+        'showing-top-hsn' => 'Showing top :shown of :total HSN rows — download HSN CSV for the complete CA file.',
+        'show-all-rows' => 'Load all :total rows',
     ],
 
     'stock' => [
@@ -367,6 +371,7 @@ return [
         'running-statement' => 'Ledger Statement (Running Dr/Cr Balance)',
         'running-balance' => 'Running Balance',
         'open-html-statement' => 'View Printable Statement',
+        'ageing-top-parties-notice' => 'Showing top :shown of :total parties by outstanding balance. Totals reflect all parties; use the searchable bill register below for 100% of bills.',
     ],
 
     'ageing' => [

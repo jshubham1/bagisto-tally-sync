@@ -297,6 +297,10 @@ return [
         'axis-stock-group' => 'Stock Group ke Hisab se',
         'axis-month' => 'Mahine ke Hisab se',
         'axis-type' => 'Voucher Type ke Hisab se',
+        'showing-latest-invoices' => 'Aakhiri :shown / :total invoices dikh rahe hain — poori CA file ke liye :export download karein.',
+        'showing-latest-rows' => 'Aakhiri :shown / :total entries dikh rahi hain — poori report ke liye CSV download karein.',
+        'showing-top-hsn' => 'Top :shown / :total HSN rows dikh rahi hain — poori CA file ke liye HSN CSV download karein.',
+        'show-all-rows' => 'Sabhi :total rows dikhao',
     ],
 
     'stock' => [
@@ -367,6 +371,7 @@ return [
         'running-statement' => 'Ledger Statement (Running Dr/Cr Balance)',
         'running-balance' => 'Running Balance',
         'open-html-statement' => 'Statement HTML Dekho',
+        'ageing-top-parties-notice' => 'Bakaya ke hisab se top :shown / :total parties dikh rahi hain. Kul hisab sabhi parties ka hai; 100% bills ke liye neeche searchable register dekhein.',
     ],
 
     'ageing' => [

@@ -297,6 +297,10 @@ return [
         'axis-stock-group' => 'स्टॉक समूह के अनुसार',
         'axis-month' => 'माह के अनुसार',
         'axis-type' => 'वाउचर प्रकार के अनुसार',
+        'showing-latest-invoices' => 'कुल :total में से नवीनतम :shown इनवॉइस दिखाए जा रहे हैं — पूर्ण CA फ़ाइल के लिए :export डाउनलोड करें।',
+        'showing-latest-rows' => 'कुल :total में से नवीनतम :shown प्रविष्टियां दिखाई जा रही हैं — पूर्ण रिपोर्ट के लिए CSV डाउनलोड करें।',
+        'showing-top-hsn' => 'कुल :total में से शीर्ष :shown HSN पंक्तियां दिखाई जा रही हैं — पूर्ण CA फ़ाइल के लिए HSN CSV डाउनलोड करें।',
+        'show-all-rows' => 'सभी :total पंक्तियां देखें',
     ],
 
     'stock' => [
@@ -367,6 +371,7 @@ return [
         'running-statement' => 'खाता स्टेटमेंट (रनिंग Dr/Cr शेष)',
         'running-balance' => 'रनिंग शेष',
         'open-html-statement' => 'प्रिंट स्टेटमेंट देखें',
+        'ageing-top-parties-notice' => 'बकाया राशि के अनुसार कुल :total में से शीर्ष :shown पार्टियां दिखाई जा रही हैं। कुल योग सभी पार्टियों का है; 100% बिलों के लिए नीचे खोज योग्य रजिस्टर देखें।',
     ],
 
     'ageing' => [

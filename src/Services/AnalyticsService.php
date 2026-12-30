@@ -3,6 +3,7 @@
 namespace OpenTally\BagistoTallySync\Services;
 
 use Carbon\Carbon;
+use Illuminate\Database\Query\Builder;
 use Illuminate\Support\Facades\DB;
 use OpenTally\BagistoTallySync\Models\TallyCompany;
 use OpenTally\BagistoTallySync\Models\TallyLedger;
@@ -156,11 +157,18 @@ class AnalyticsService
         $priorQuery = DB::table('tally_voucher_ledger_entries as tvle')
             ->join('tally_vouchers as tv', 'tv.id', '=', 'tvle.tally_voucher_id')
             ->where('tv.tally_company_id', $company->id)
-            ->where('tvle.ledger_guid', $ledger->tally_guid)
             ->where('tv.is_cancelled', false)
             ->where('tv.is_optional', false)
             ->whereNull('tv.deleted_in_tally_at')
             ->where('tv.voucher_date', '<', $from);
+
+        $this->applyLedgerIdentityMatch(
+            $priorQuery,
+            'tvle.ledger_guid',
+            'tvle.ledger_name',
+            (string) $ledger->tally_guid,
+            (string) $ledger->name
+        );
 
         $booksFrom = $company->books_from?->format('Y-m-d');
 
@@ -174,7 +182,7 @@ class AnalyticsService
 
         $periodOpeningPaise = $baseOpeningPaise + $priorPaise;
 
-        $rows = DB::table('tally_voucher_ledger_entries as tvle')
+        $rowsQuery = DB::table('tally_voucher_ledger_entries as tvle')
             ->join('tally_vouchers as tv', 'tv.id', '=', 'tvle.tally_voucher_id')
             ->select([
                 'tv.id as voucher_id',
@@ -186,11 +194,20 @@ class AnalyticsService
                 'tvle.signed_amount',
             ])
             ->where('tv.tally_company_id', $company->id)
-            ->where('tvle.ledger_guid', $ledger->tally_guid)
             ->where('tv.is_cancelled', false)
             ->where('tv.is_optional', false)
             ->whereNull('tv.deleted_in_tally_at')
-            ->whereBetween('tv.voucher_date', [$from, $to])
+            ->whereBetween('tv.voucher_date', [$from, $to]);
+
+        $this->applyLedgerIdentityMatch(
+            $rowsQuery,
+            'tvle.ledger_guid',
+            'tvle.ledger_name',
+            (string) $ledger->tally_guid,
+            (string) $ledger->name
+        );
+
+        $rows = $rowsQuery
             ->orderBy('tv.voucher_date')
             ->orderBy('tv.id')
             ->orderBy('tvle.entry_index')
@@ -468,10 +485,52 @@ class AnalyticsService
             ->limit(max(1, min(100, $limit)))
             ->get();
 
-        $stockIdsByGuid = DB::table('tally_stock_items')
-            ->where('tally_company_id', $companyId)
-            ->whereIn('tally_guid', $rows->pluck('stock_item_guid')->filter()->unique()->values()->all())
-            ->pluck('id', 'tally_guid');
+        $stockGuids = $rows->pluck('stock_item_guid')->filter()->unique()->values()->all();
+
+        $stockIdsByGuid = $stockGuids !== []
+            ? DB::table('tally_stock_items')
+                ->where('tally_company_id', $companyId)
+                ->whereIn('tally_guid', $stockGuids)
+                ->pluck('id', 'tally_guid')
+            : collect();
+
+        $unresolvedItemNames = [];
+
+        foreach ($rows as $row) {
+            $hasGuidMatch = $row->stock_item_guid !== null
+                && $stockIdsByGuid->get($row->stock_item_guid) !== null;
+
+            $lowerName = mb_strtolower(trim((string) $row->stock_item_name));
+
+            if (
+                ! $hasGuidMatch
+                && $lowerName !== ''
+            ) {
+                $unresolvedItemNames[] = $lowerName;
+            }
+        }
+
+        $unresolvedItemNames = array_values(array_unique($unresolvedItemNames));
+
+        $fallbackStockByLowerName = [];
+
+        if ($unresolvedItemNames !== []) {
+            $placeholders = implode(', ', array_fill(0, count($unresolvedItemNames), '?'));
+
+            $fallbackItems = DB::table('tally_stock_items')
+                ->select(['id', 'tally_guid', 'name'])
+                ->where('tally_company_id', $companyId)
+                ->whereNull('deleted_in_tally_at')
+                ->whereRaw("LOWER(name) IN ({$placeholders})", $unresolvedItemNames)
+                ->get();
+
+            foreach ($fallbackItems as $item) {
+                $fallbackStockByLowerName[mb_strtolower(trim((string) $item->name))] = [
+                    'id' => (int) $item->id,
+                    'guid' => (string) $item->tally_guid,
+                ];
+            }
+        }
 
         $result = [];
 
@@ -482,9 +541,21 @@ class AnalyticsService
                 ? ($stockIdsByGuid->get($row->stock_item_guid) !== null ? (int) $stockIdsByGuid->get($row->stock_item_guid) : null)
                 : null;
 
+            $itemGuid = $row->stock_item_guid;
+
+            if ($itemId === null) {
+                $fallback = $fallbackStockByLowerName[mb_strtolower(trim((string) $row->stock_item_name))] ?? null;
+
+                if ($fallback !== null) {
+                    $itemId = $fallback['id'];
+
+                    $itemGuid = $itemGuid ?? $fallback['guid'];
+                }
+            }
+
             $result[] = [
                 'stock_item_id' => $itemId,
-                'stock_item_guid' => $row->stock_item_guid,
+                'stock_item_guid' => $itemGuid,
                 'stock_item_name' => (string) $row->stock_item_name,
                 'total_qty' => number_format((float) $row->total_qty, 4, '.', ''),
                 'total_amount_paise' => $paise,
@@ -659,18 +730,27 @@ class AnalyticsService
 
         $periodExpr = db_grammar()->dateFormat('voucher_date', '%Y-%m');
 
-        $monthlyTrend = DB::table('tally_vouchers')
+        $monthlyTrendQuery = DB::table('tally_vouchers')
             ->select([
                 DB::raw("{$periodExpr} as month_key"),
                 'voucher_type_parent',
                 DB::raw('COALESCE(SUM(total_amount), 0) as sum_total'),
             ])
             ->where('tally_company_id', $companyId)
-            ->where('party_ledger_guid', $ledgerGuid)
             ->where('is_cancelled', false)
             ->where('is_optional', false)
             ->whereNull('deleted_in_tally_at')
-            ->whereBetween('voucher_date', [$from, $to])
+            ->whereBetween('voucher_date', [$from, $to]);
+
+        $this->applyLedgerIdentityMatch(
+            $monthlyTrendQuery,
+            'party_ledger_guid',
+            'party_name',
+            (string) $ledger->tally_guid,
+            (string) $ledger->name
+        );
+
+        $monthlyTrend = $monthlyTrendQuery
             ->groupBy([DB::raw($periodExpr), 'voucher_type_parent'])
             ->orderBy('month_key')
             ->get()
@@ -695,7 +775,7 @@ class AnalyticsService
             ->get()
             ->toArray();
 
-        $recentVouchers = DB::table('tally_vouchers')
+        $recentVouchersQuery = DB::table('tally_vouchers')
             ->select([
                 'id',
                 'tally_guid',
@@ -708,9 +788,18 @@ class AnalyticsService
                 'is_cancelled',
             ])
             ->where('tally_company_id', $companyId)
-            ->where('party_ledger_guid', $ledgerGuid)
             ->whereNull('deleted_in_tally_at')
-            ->whereBetween('voucher_date', [$from, $to])
+            ->whereBetween('voucher_date', [$from, $to]);
+
+        $this->applyLedgerIdentityMatch(
+            $recentVouchersQuery,
+            'party_ledger_guid',
+            'party_name',
+            (string) $ledger->tally_guid,
+            (string) $ledger->name
+        );
+
+        $recentVouchers = $recentVouchersQuery
             ->orderByDesc('voucher_date')
             ->orderByDesc('id')
             ->limit(100)
@@ -1085,10 +1174,52 @@ class AnalyticsService
             ->limit(max(1, min(100, $limit)))
             ->get();
 
-        $ledgerIdsByGuid = DB::table('tally_ledgers')
-            ->where('tally_company_id', $companyId)
-            ->whereIn('tally_guid', $rows->pluck('party_ledger_guid')->filter()->unique()->values()->all())
-            ->pluck('id', 'tally_guid');
+        $guids = $rows->pluck('party_ledger_guid')->filter()->unique()->values()->all();
+
+        $ledgerIdsByGuid = $guids !== []
+            ? DB::table('tally_ledgers')
+                ->where('tally_company_id', $companyId)
+                ->whereIn('tally_guid', $guids)
+                ->pluck('id', 'tally_guid')
+            : collect();
+
+        $unresolvedNames = [];
+
+        foreach ($rows as $row) {
+            $hasGuidMatch = $row->party_ledger_guid !== null
+                && $ledgerIdsByGuid->get($row->party_ledger_guid) !== null;
+
+            $lowerName = mb_strtolower(trim((string) $row->party_name));
+
+            if (
+                ! $hasGuidMatch
+                && $lowerName !== ''
+            ) {
+                $unresolvedNames[] = $lowerName;
+            }
+        }
+
+        $unresolvedNames = array_values(array_unique($unresolvedNames));
+
+        $fallbackLedgersByLowerName = [];
+
+        if ($unresolvedNames !== []) {
+            $placeholders = implode(', ', array_fill(0, count($unresolvedNames), '?'));
+
+            $fallbackRows = DB::table('tally_ledgers')
+                ->select(['id', 'tally_guid', 'name'])
+                ->where('tally_company_id', $companyId)
+                ->whereNull('deleted_in_tally_at')
+                ->whereRaw("LOWER(name) IN ({$placeholders})", $unresolvedNames)
+                ->get();
+
+            foreach ($fallbackRows as $fallbackRow) {
+                $fallbackLedgersByLowerName[mb_strtolower(trim((string) $fallbackRow->name))] = [
+                    'id' => (int) $fallbackRow->id,
+                    'guid' => (string) $fallbackRow->tally_guid,
+                ];
+            }
+        }
 
         $result = [];
 
@@ -1099,9 +1230,21 @@ class AnalyticsService
                 ? ($ledgerIdsByGuid->get($row->party_ledger_guid) !== null ? (int) $ledgerIdsByGuid->get($row->party_ledger_guid) : null)
                 : null;
 
+            $partyLedgerGuid = $row->party_ledger_guid;
+
+            if ($ledgerId === null) {
+                $fallback = $fallbackLedgersByLowerName[mb_strtolower(trim((string) $row->party_name))] ?? null;
+
+                if ($fallback !== null) {
+                    $ledgerId = $fallback['id'];
+
+                    $partyLedgerGuid = $partyLedgerGuid ?? $fallback['guid'];
+                }
+            }
+
             $result[] = [
                 'ledger_id' => $ledgerId,
-                'party_ledger_guid' => $row->party_ledger_guid,
+                'party_ledger_guid' => $partyLedgerGuid,
                 'party_name' => (string) $row->party_name,
                 'voucher_count' => (int) $row->voucher_count,
                 'total_amount_paise' => $paise,
@@ -1110,6 +1253,30 @@ class AnalyticsService
         }
 
         return $result;
+    }
+
+    /**
+     * Scope a query to rows matching a ledger GUID or null-GUID case-insensitive ledger name fallback.
+     */
+    protected function applyLedgerIdentityMatch(
+        Builder $query,
+        string $guidColumn,
+        string $nameColumn,
+        string $ledgerGuid,
+        string $ledgerName,
+    ): void {
+        $trimmedName = trim($ledgerName);
+
+        $query->where(static function (Builder $nested) use ($guidColumn, $nameColumn, $ledgerGuid, $trimmedName): void {
+            $nested->where($guidColumn, $ledgerGuid);
+
+            if ($trimmedName !== '') {
+                $nested->orWhere(static function (Builder $fallback) use ($guidColumn, $nameColumn, $trimmedName): void {
+                    $fallback->whereNull($guidColumn)
+                        ->whereRaw("LOWER({$nameColumn}) = LOWER(?)", [$trimmedName]);
+                });
+            }
+        });
     }
 
     /**

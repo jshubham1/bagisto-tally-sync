@@ -15,6 +15,13 @@ use OpenTally\BagistoTallySync\Services\AgeingService;
 class ReceivableController extends TallyAdminController
 {
     /**
+     * Maximum parties rendered inline in the HTML ageing matrix before truncation.
+     *
+     * @var int
+     */
+    protected const AGEING_MATRIX_HTML_LIMIT = 100;
+
+    /**
      * Create a new controller instance.
      */
     public function __construct(
@@ -67,10 +74,27 @@ class ReceivableController extends TallyAdminController
             )
             : null;
 
+        $allParties = is_array($ageing['parties'] ?? null) ? $ageing['parties'] : [];
+
+        $totalAgeingParties = count($allParties);
+
+        $showAllParties = $request->boolean('all');
+
+        $ageingPartiesTruncated = ! $showAllParties
+            && $totalAgeingParties > self::AGEING_MATRIX_HTML_LIMIT;
+
+        $displayedAgeingParties = $ageingPartiesTruncated
+            ? array_slice($allParties, 0, self::AGEING_MATRIX_HTML_LIMIT)
+            : $allParties;
+
         return view('tally_sync::admin.receivables.index', array_merge($chrome, [
             'billType' => $billType,
             'asOfDate' => $asOfDate,
             'ageing' => $ageing,
+            'ageingParties' => $displayedAgeingParties,
+            'totalAgeingParties' => $totalAgeingParties,
+            'ageingPartiesTruncated' => $ageingPartiesTruncated,
+            'showAllPartiesUrl' => $request->fullUrlWithQuery(['all' => '1']),
             'slabsInput' => (string) $request->input('slabs', '30,60,90,120'),
         ]));
     }

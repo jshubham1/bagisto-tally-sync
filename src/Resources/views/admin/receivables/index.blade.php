@@ -55,6 +55,13 @@
         </form>
 
         @if ($ageing)
+            @php
+                $displayedParties = $ageingParties ?? ($ageing['parties'] ?? []);
+                $allPartiesCount = $totalAgeingParties ?? count($ageing['parties'] ?? []);
+                $isPartiesTruncated = ! empty($ageingPartiesTruncated);
+                $ageingTotals = is_array($ageing['totals'] ?? null) ? $ageing['totals'] : [];
+                $ageingTotalBuckets = is_array($ageingTotals['buckets'] ?? null) ? $ageingTotals['buckets'] : [];
+            @endphp
             <div class="box-shadow mb-5 rounded-xl bg-white p-4 dark:bg-gray-900">
                 <form method="POST" action="{{ route('admin.tally_sync.reminders.send') }}">
                     @csrf
@@ -62,7 +69,7 @@
 
                     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
                         <h2 class="text-sm font-bold text-gray-900 dark:text-white">
-                            Ageing Matrix ({{ count($ageing['parties']) }} Parties)
+                            Ageing Matrix ({{ number_format($allPartiesCount) }} Parties)
                         </h2>
                         @if ($billType === 'receivable' && bouncer()->hasPermission('tally_sync.reminders'))
                             <div class="flex flex-wrap items-center gap-2">
@@ -85,6 +92,22 @@
                         @endif
                     </div>
 
+                    @if ($isPartiesTruncated)
+                        <div class="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
+                            <span class="min-w-0 font-medium">
+                                {{ tally_t('tally_sync::app.parties.ageing-top-parties-notice', ['shown' => number_format(count($displayedParties)), 'total' => number_format($allPartiesCount)]) }}
+                            </span>
+                            @if (! empty($showAllPartiesUrl))
+                                <a
+                                    href="{{ $showAllPartiesUrl }}"
+                                    class="inline-flex min-h-[36px] shrink-0 items-center rounded-md border border-blue-300 bg-white px-2.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:bg-gray-900 dark:text-blue-200 md:min-h-[28px]"
+                                >
+                                    {{ tally_t('tally_sync::app.reports.show-all-rows', ['total' => number_format($allPartiesCount)]) }}
+                                </a>
+                            @endif
+                        </div>
+                    @endif
+
                     <div class="max-w-full overflow-x-auto">
                         <table class="w-full min-w-[900px] border-collapse text-left text-xs">
                             <thead>
@@ -102,7 +125,7 @@
                                 </tr>
                             </thead>
                             <tbody class="divide-y divide-gray-100 dark:divide-gray-800">
-                                @forelse ($ageing['parties'] as $party)
+                                @forelse ($displayedParties as $party)
                                     <tr>
                                         @if ($billType === 'receivable')
                                             <td class="py-2 pr-2">
@@ -128,6 +151,24 @@
                                     </tr>
                                 @endforelse
                             </tbody>
+                            @if ($allPartiesCount > 0)
+                                <tfoot>
+                                    <tr class="border-t-2 border-gray-300 bg-gray-50 font-bold dark:border-gray-700 dark:bg-gray-800">
+                                        @if ($billType === 'receivable')
+                                            <td class="py-2.5 pr-2"></td>
+                                        @endif
+                                        <td class="py-2.5 pr-3 text-gray-900 dark:text-white">
+                                            Total ({{ number_format($allPartiesCount) }} Parties)
+                                        </td>
+                                        <td class="py-2.5 pr-3 text-right font-mono">{{ \OpenTally\BagistoTallySync\Support\SignPresenter::presentFromPaise((int) ($ageingTotalBuckets['not_due'] ?? 0)) }}</td>
+                                        @foreach ($ageing['slabs'] as $slab)
+                                            <td class="py-2.5 pr-3 text-right font-mono">{{ \OpenTally\BagistoTallySync\Support\SignPresenter::presentFromPaise((int) ($ageingTotalBuckets[$slab['key']] ?? 0)) }}</td>
+                                        @endforeach
+                                        <td class="py-2.5 pr-3 text-right font-mono text-amber-700 dark:text-amber-400">{{ \OpenTally\BagistoTallySync\Support\SignPresenter::presentFromPaise((int) ($ageingTotals['on_account_paise'] ?? 0)) }}</td>
+                                        <td class="py-2.5 text-right font-mono text-blue-700 dark:text-blue-400">{{ \OpenTally\BagistoTallySync\Support\SignPresenter::presentFromPaise((int) ($ageingTotals['closing_balance_paise'] ?? 0)) }}</td>
+                                    </tr>
+                                </tfoot>
+                            @endif
                         </table>
                     </div>
                 </form>

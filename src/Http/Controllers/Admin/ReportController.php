@@ -52,6 +52,27 @@ class ReportController extends TallyAdminController
     ];
 
     /**
+     * Maximum invoice rows rendered inline per GSTR section in HTML unless all=1 is requested.
+     *
+     * @var int
+     */
+    protected const GST_INVOICE_HTML_LIMIT = 100;
+
+    /**
+     * Maximum HSN summary rows rendered inline in HTML unless all=1 is requested.
+     *
+     * @var int
+     */
+    protected const GST_HSN_HTML_LIMIT = 250;
+
+    /**
+     * Maximum voucher rows rendered inline in the HTML Day Book unless all=1 is requested.
+     *
+     * @var int
+     */
+    protected const DAY_BOOK_HTML_LIMIT = 200;
+
+    /**
      * Create a new controller instance.
      */
     public function __construct(
@@ -133,11 +154,20 @@ class ReportController extends TallyAdminController
 
         $canViewPurchaseCost = CheckCompanyPermission::canViewPurchaseCost($access);
 
-        $data = $this->compileReportData($company, $reportType, $period, $request, $canViewPurchaseCost);
+        $showAll = $request->boolean('all');
 
-        $structuredReport = $this->pdfRendererService->normalizeReportTables($reportType, $data);
+        $data = $this->compileReportData(
+            $company,
+            $reportType,
+            $period,
+            $request,
+            $canViewPurchaseCost,
+            $showAll
+        );
 
         if ($request->expectsJson()) {
+            $structuredReport = $this->pdfRendererService->normalizeReportTables($reportType, $data);
+
             return response()->json([
                 'report_type' => $reportType,
                 'period' => $period,
@@ -145,6 +175,17 @@ class ReportController extends TallyAdminController
                 'structured' => $structuredReport,
             ]);
         }
+
+        $displayOptions = $showAll
+            ? []
+            : [
+                'gst_invoice_limit' => self::GST_INVOICE_HTML_LIMIT,
+                'gst_hsn_limit' => self::GST_HSN_HTML_LIMIT,
+                'export_urls' => $this->buildSectionExportUrls($reportType, $period, $request),
+                'show_all_url' => $request->fullUrlWithQuery(['all' => '1']),
+            ];
+
+        $structuredReport = $this->pdfRendererService->normalizeReportTables($reportType, $data, $displayOptions);
 
         $accessible = $this->accessibleCompanies($this->companyRepository, $this->accessRepository);
 
@@ -247,7 +288,7 @@ class ReportController extends TallyAdminController
             ]);
         }
 
-        $data = $this->compileReportData($company, $reportType, $period, $request, $canViewPurchaseCost);
+        $data = $this->compileReportData($company, $reportType, $period, $request, $canViewPurchaseCost, true);
 
         $csv = $this->buildCsvFromReportData($reportType, $data);
 
@@ -315,18 +356,40 @@ class ReportController extends TallyAdminController
         array $period,
         Request $request,
         bool $canViewPurchaseCost = true,
+        bool $includeAllRows = false,
     ): array {
         $companyId = (int) $company->id;
 
         if ($reportType === 'day_book') {
-            $rows = $this->voucherRepository->getModel()
+            $baseQuery = $this->voucherRepository->getModel()
                 ->newQuery()
                 ->where('tally_company_id', $companyId)
                 ->whereNull('deleted_in_tally_at')
-                ->whereBetween('voucher_date', [$period['from'], $period['to']])
+                ->whereBetween('voucher_date', [$period['from'], $period['to']]);
+
+            $totalCount = (clone $baseQuery)->count();
+
+            $totalsQuery = clone $baseQuery;
+
+            if (! $canViewPurchaseCost) {
+                $totalsQuery->whereNotIn('voucher_type_parent', ['purchase', 'purchase_order', 'receipt_note', 'debit_note']);
+            }
+
+            $totalValueSum = $totalsQuery
+                ->selectRaw('COALESCE(SUM(ABS(total_amount)), 0) as sum_abs_total')
+                ->value('sum_abs_total');
+
+            $totalValuePaise = PaiseFormatter::fromDecimal((string) ($totalValueSum ?? '0'));
+
+            $rowsQuery = (clone $baseQuery)
                 ->orderByDesc('voucher_date')
-                ->orderByDesc('id')
-                ->limit(250)
+                ->orderByDesc('id');
+
+            if (! $includeAllRows) {
+                $rowsQuery->limit(self::DAY_BOOK_HTML_LIMIT);
+            }
+
+            $rows = $rowsQuery
                 ->get(['id', 'voucher_date', 'voucher_type', 'voucher_type_parent', 'voucher_number', 'party_name', 'total_amount', 'is_optional', 'is_cancelled'])
                 ->map(static function ($row) use ($canViewPurchaseCost): array {
                     $arr = $row->toArray();
@@ -342,7 +405,12 @@ class ReportController extends TallyAdminController
                 })
                 ->all();
 
-            return ['mode' => 'day_book', 'rows' => $rows];
+            return [
+                'mode' => 'day_book',
+                'total_count' => $totalCount,
+                'total_value_paise' => $totalValuePaise,
+                'rows' => $rows,
+            ];
         }
 
         if ($reportType === 'cash_bank') {
@@ -635,6 +703,52 @@ class ReportController extends TallyAdminController
         fclose($handle);
 
         return $csv;
+    }
+
+    /**
+     * Build direct full-export download URLs used in inline truncation banners.
+     *
+     * @param  array{from: string, to: string, fy_label: string}  $period
+     * @return array<string, string>
+     */
+    protected function buildSectionExportUrls(string $reportType, array $period, Request $request): array
+    {
+        if ($reportType === 'gst_summary') {
+            return [
+                'gstr1' => route('admin.tally_sync.reports.export', [
+                    'reportType' => 'gst_summary',
+                    'format' => 'csv',
+                    'section' => 'gstr1',
+                    'from' => $period['from'],
+                    'to' => $period['to'],
+                ]),
+                'gstr2' => route('admin.tally_sync.reports.export', [
+                    'reportType' => 'gst_summary',
+                    'format' => 'csv',
+                    'section' => 'gstr2',
+                    'from' => $period['from'],
+                    'to' => $period['to'],
+                ]),
+                'hsn' => route('admin.tally_sync.reports.export', [
+                    'reportType' => 'gst_summary',
+                    'format' => 'csv',
+                    'section' => 'hsn',
+                    'from' => $period['from'],
+                    'to' => $period['to'],
+                ]),
+            ];
+        }
+
+        return [
+            'csv' => route('admin.tally_sync.reports.export', [
+                'reportType' => $reportType,
+                'format' => 'csv',
+                'from' => $period['from'],
+                'to' => $period['to'],
+                'axis' => (string) $request->input('axis', 'party'),
+                'voucher_type' => (string) $request->input('voucher_type', 'sales'),
+            ]),
+        ];
     }
 
     /**

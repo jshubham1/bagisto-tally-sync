@@ -266,6 +266,30 @@
                                 </h2>
                             @endif
 
+                            @if (! empty($section['notice']['message']))
+                                <div class="mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-blue-200 bg-blue-50 px-3.5 py-2.5 text-xs text-blue-900 dark:border-blue-900 dark:bg-blue-950/50 dark:text-blue-200">
+                                    <span class="min-w-0 font-medium">{{ $section['notice']['message'] }}</span>
+                                    <div class="flex flex-wrap items-center gap-2">
+                                        @if (! empty($section['notice']['export_url']))
+                                            <a
+                                                href="{{ $section['notice']['export_url'] }}"
+                                                class="inline-flex min-h-[36px] items-center rounded-md bg-blue-600 px-3 text-[11px] font-bold text-white hover:bg-blue-700 md:min-h-[28px]"
+                                            >
+                                                {{ $section['notice']['export_label'] ?? tally_t('tally_sync::app.common.export-csv') }}
+                                            </a>
+                                        @endif
+                                        @if (! empty($section['notice']['show_all_url']))
+                                            <a
+                                                href="{{ $section['notice']['show_all_url'] }}"
+                                                class="inline-flex min-h-[36px] items-center rounded-md border border-blue-300 bg-white px-2.5 text-[11px] font-semibold text-blue-800 hover:bg-blue-100 dark:border-blue-800 dark:bg-gray-900 dark:text-blue-200 md:min-h-[28px]"
+                                            >
+                                                {{ $section['notice']['show_all_label'] ?? tally_t('tally_sync::app.common.all') }}
+                                            </a>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endif
+
                             @if (empty($section['rows']))
                                 <div class="rounded-lg border border-dashed border-gray-200 bg-gray-50 py-6 text-center text-xs text-gray-500 dark:border-gray-800 dark:bg-gray-950">
                                     —
